@@ -65,7 +65,7 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
             self.musicArtist = item?.artist
             self.isMusicPlaying = self.musicPlayer.playbackState == .playing
 
-            self.isScreenRecording = UIScreen.main.isCaptured
+            self.isScreenRecording = MainActor.assumeIsolated { UIScreen.main.isCaptured }
         }
     }
 

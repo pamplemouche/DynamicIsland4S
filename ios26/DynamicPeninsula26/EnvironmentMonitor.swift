@@ -31,7 +31,7 @@ final class EnvironmentMonitor: ObservableObject {
     }
 
     @Published private(set) var volume: Float = AVAudioSession.sharedInstance().outputVolume
-    @Published private(set) var brightness: CGFloat = UIScreen.main.brightness
+    @Published private(set) var brightness: CGFloat = 0.5
     @Published private(set) var networkKind: NetworkKind = .unknown
     @Published private(set) var focusState: FocusState = .unknown
     @Published private(set) var focusAuthorization: INFocusStatusAuthorizationStatus =
@@ -48,7 +48,7 @@ final class EnvironmentMonitor: ObservableObject {
     private var volumeWork: DispatchWorkItem?
     private var brightnessWork: DispatchWorkItem?
     private var lastReportedVolume: Float = AVAudioSession.sharedInstance().outputVolume
-    private var lastReportedBrightness: CGFloat = UIScreen.main.brightness
+    private var lastReportedBrightness: CGFloat = 0.5
 
     init() {
         // Volume: KVO on the shared audio session. Note the session
@@ -102,7 +102,7 @@ final class EnvironmentMonitor: ObservableObject {
     }
 
     @objc private func brightnessChanged() {
-        brightness = UIScreen.main.brightness
+        brightness = MainActor.assumeIsolated { UIScreen.main.brightness }
         brightnessWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, abs(self.brightness - self.lastReportedBrightness) >= 0.02 else { return }
