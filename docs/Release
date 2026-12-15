@@ -1,0 +1,29 @@
+Architectures: iphoneos-arm
+Codename: ios
+Components: main
+Date: Tue, 15 Dec 2026 18:26:27 +0000
+Description: Dynamic Island pour iPhone 4S (iOS 6.1.3 / 7.1.2, armv7)
+Label: DynamicIsland4S
+Origin: DynamicIsland4S
+Suite: stable
+Version: 1.0
+MD5Sum:
+ 24e019737a216626c26bbed436246fc4              940 Packages
+ ac4be0e2b6916cdfeda2a4707a09f631              614 Packages.bz2
+ c0f163ca1621ae6714e55b41d0b7ecc7              554 Packages.gz
+ 055472299c55de435879cfe00dec39ab              624 Packages.xz
+SHA1:
+ 4ec8e93e3251e0562e94bf8367c4e7f003667a31              940 Packages
+ 9d2768bedab227b7a4530e2d7cc7c65d6da0e974              614 Packages.bz2
+ be6b11c30b7dce9aea0705d372c1a29900b56b34              554 Packages.gz
+ a0d61d4dc3f07e3f317fd544b02d3211cda38979              624 Packages.xz
+SHA256:
+ 1ca02dabb700d320ffb960cf093af87d19bc28f4f4744d005a6b15eb20c9b4cc              940 Packages
+ ea517d09e33e6896cc4df6819f5f6fb7513c0723118b2badc725675a95e01e0f              614 Packages.bz2
+ 07a27a0ea66033094e9b1c8b89008927f55f042cf848d48827fc28ff15bfd43f              554 Packages.gz
+ 57181c55545a3b6b05a1aca0c1846dfd431c1a410eff505f841608c335eefba5              624 Packages.xz
+SHA512:
+ 6ae5bc5b317cee5af9e03b0832a0722e8d316382ded54ad5aa4a5ecfe3ed9fe45dc1db1f4e2b4e267d71cb9fcb0dcf79a4b5801998654b0d0de487889cf24045              940 Packages
+ 11da7ac3edda5056c9a755878765916008bc5d876dc2c4a5cfe706af394ac2209d85dc0b5d7a06cfacf36c7d60a46a8e6512349462bc6b256810cb96562a3da3              614 Packages.bz2
+ 906b0750c94a90c0b50c6300eecd77722d0c37b0b7a8ca137bdbfd8fcfb9a4d773102346449d7fcf205b8517cb9522dd3dd22f4ef9a9279f3c78c8bbdc12f4cf              554 Packages.gz
+ 61708334c6ee2cdfabba56b74f74cf1e22b73c2bd9940d2bfff99e2bfb46057e1076e706e8146a8b0a3dd72f3323511b2579dc20a05988d4c300680c22de60b5              624 Packages.xz
