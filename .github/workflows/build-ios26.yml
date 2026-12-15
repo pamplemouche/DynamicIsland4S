@@ -1,0 +1,81 @@
+name: Build DynamicPeninsula26 IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios26/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios26-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: iOS 26 unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        working-directory: ios26
+        run: xcodegen generate
+
+      - name: Build unsigned
+        working-directory: ios26
+        run: |
+          xcodebuild \
+            -project DynamicPeninsula26.xcodeproj \
+            -scheme DynamicPeninsula26 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: ios26
+        run: |
+          APP=$(find DerivedData -name "DynamicPeninsula26.app" -type d | head -1)
+          echo "App: $APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry DynamicPeninsula26-unsigned.ipa Payload
+          ls -lh DynamicPeninsula26-unsigned.ipa
+          shasum -a 256 DynamicPeninsula26-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DynamicPeninsula26-ipa
+          path: ios26/DynamicPeninsula26-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios26-v1.0.0"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" ios26/DynamicPeninsula26-unsigned.ipa \
+            --title "DynamicPeninsula26 1.0.0 (iOS 26, IPA non signé)" \
+            --notes "Péninsule sans jailbreak pour iOS 26 : pilule prolongement de l'encoche, overlay PiP verrouillé au maximum permis par iOS, Live Activity. IPA non signé, à signer avec son propre certificat."
