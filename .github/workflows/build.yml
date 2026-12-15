@@ -5,6 +5,7 @@ name: Build DynamicIsland4S
     branches: [main]
     paths-ignore:
       - "docs/**"
+      - "ios26/**"
   pull_request:
   workflow_dispatch:
 
