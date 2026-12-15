@@ -1,29 +1,29 @@
 Architectures: iphoneos-arm
 Codename: ios
 Components: main
-Date: Tue, 15 Dec 2026 19:15:54 +0000
+Date: Tue, 15 Dec 2026 21:21:50 +0000
 Description: Dynamic Island pour iPhone 4S (iOS 6.1.3 / 7.1.2, armv7)
 Label: DynamicIsland4S
 Origin: DynamicIsland4S
 Suite: stable
 Version: 1.0
 MD5Sum:
- 24d5ff69f60cd79bafcd54ebee37912c              941 Packages
- 24b08746790d91ce9c1bae087f05a757              620 Packages.bz2
- 8ba3832ace2e807f8603c49b7553d78a              555 Packages.gz
- 1cbf799a6cc457b1c87a7b808c6c423b              624 Packages.xz
+ 839bc389d5347cdc477d98f8cf6840e5              941 Packages
+ 60be95ee27de4a086fb75b003221af3f              613 Packages.bz2
+ 432c5e7b9488f4620f289c34e48b5a8a              553 Packages.gz
+ 39b136129f339070c486a802edc169a1              624 Packages.xz
 SHA1:
- baf81a84b406d6d426caafe04a4bc6df92200f98              941 Packages
- 362def187745bc6fb5957c2b074701f96d039a8e              620 Packages.bz2
- 5a5fa47d3c0d8b38db829120b347590765dd6ad3              555 Packages.gz
- d57da5600cc122728aec62915d8deb8e45ea6295              624 Packages.xz
+ 55625af6e19583dd05c7d5ef1209071f9b7f8174              941 Packages
+ b8b120c84f2909f042c6d57c426539671c217712              613 Packages.bz2
+ ccee95b7f029e86e101e76f3b738efd0cd6ce0b3              553 Packages.gz
+ bb057210655c7a940dc24e81c8f064df81574bdf              624 Packages.xz
 SHA256:
- b60bebcf4e8ec6fe4da6c8566fe28b20aadf3d9c5ac2161ca11200f662411c25              941 Packages
- a0c17a518bfaffbeb60518d695503d91a53e9f6424e10b76f3788d80b3699c5f              620 Packages.bz2
- eadb14de78eb9df9d844fce0e9f25539040dc3b9a945cff74e2bccaf8a4f5513              555 Packages.gz
- 3b491762efc2624d26053c54cfd4e5d809450d982c989a7c3906b555cb470277              624 Packages.xz
+ f80f7307730d53475262b72480eaa6853ad21c5cafcacc327682a15200519142              941 Packages
+ 825c016c0a2e85b99a1735f5131db036f8d6277171e8763c2692a660c01ca080              613 Packages.bz2
+ 91b9fecc25306d1c232e3d471a39686589ebddd6cd940e937eee2afde7a92396              553 Packages.gz
+ 47ace2b99d1d808801887363031d59ca625a3f5086c85a2a3ffc80753c92bc18              624 Packages.xz
 SHA512:
- 3d2e00ddfb3d303d56ef9ecb6254ee4b04e2a846053e3c2580d0e7942a3e62972dfc987981291205d84d8b64c6e9a3e397e665cbfddffea9eec1d36e55363b70              941 Packages
- e965f32c9a9a4cccd6c6aa81a2b7389697404a6c8f2f67f62d470a09c1b63e6fd0a58faa80fb6bca65babf4b2b3f9a40fc297e7ddc877d10bf132dcb5d90e891              620 Packages.bz2
- e5599e2f452dce083c411434169a4bf53c1dd0c06e81043eaabdd866bfa10daebfd4abadd69ee65b58803dfef935ec31da8565bd62741c042a572d4fc8f51847              555 Packages.gz
- 008fecb84c5661f18ed6cd2c3b40f8ef21d4aa336e002ea3dbcc229a1ca0fd96692062d3ce805759ebe99338e7fbe80b7c4aa301bca51045f450dfca55f572e1              624 Packages.xz
+ aee755ad704a7c9cfdb3d1540ef04478eb963819c096a693eef568284366dcb67a74801423b2b27e72268e53d8c6c6bf06a7b54b4708aa11eb1469bc39ca1c59              941 Packages
+ e8424a0f7edf741d5e81d2b8b96fe1ee7af017b6058a44253c93a9e6177eec3c1c77c12d004c1eeba90bfd15a3651a021acd9fdf57b46ac5fdae976b4cf67fde              613 Packages.bz2
+ f71b8e4ec650264262fc5b797baf02467a8ba7cb00c474d29a7dcd30366c2abe758af9083b63de8bbb046dbaab706d868a6eef461ddbec0ccfc8a2b1b074e186              553 Packages.gz
+ f39fef0aebc50229af3893b0f4339beaf8027a001e31e0a4fb7184ae47b810247cfa703ee5ac65814b4e32394edc1c449dd2f86612a7971880fecc8d0a01b9bb              624 Packages.xz
