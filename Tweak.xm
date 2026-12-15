@@ -4,17 +4,33 @@
 #import <math.h>
 
 /*
- * DynamicIsland4S
+ * DynamicIsland4S 1.1
  *
  * A deliberately small, legacy-safe Dynamic Island for the iPhone 4S:
  * armv7 only, iOS 6.1.3 / 7.1.2, 320x480 points, no iOS 8+ API.
  * Manual retain/release is used so the code does not depend on ARC
  * runtime behaviour in SpringBoard on iOS 6.
+ *
+ * The pill does not sit on screen permanently: it retracts into a mini
+ * bubble peeking from the top edge. Swipe down from the bubble (or tap
+ * it) to pull the island back out; swipe up on the pill to tuck it away.
+ * Battery and media events pop it out briefly, then it retracts again.
+ *
+ * Cylinder compatibility: this tweak hooks only SpringBoard's launch,
+ * lives in its own window above the status bar, and never touches the
+ * icon list. Its pan gesture only begins for vertical movement, so
+ * horizontal home-screen page swipes (the ones Cylinder animates) are
+ * never intercepted.
  */
 
 typedef enum {
-    DIModeCompact = 0,
-    DIModeBattery,
+    DIStateBubble = 0,
+    DIStateCompact,
+    DIStateExpanded
+} DIState;
+
+typedef enum {
+    DIModeBattery = 0,
     DIModeMedia,
     DIModeManual
 } DIMode;
@@ -34,45 +50,136 @@ typedef enum {
 
 @interface DIWindow : UIWindow <UIGestureRecognizerDelegate> {
     UIView *_pillView;
+    UIView *_bubbleDot;
     UIImageView *_batteryIconView;
     UILabel *_batteryLabel;
     UILabel *_titleLabel;
     UIButton *_playPauseButton;
     MPMusicPlayerController *_musicPlayer;
-    NSTimer *_collapseTimer;
-    BOOL _expanded;
+    NSTimer *_autoHideTimer;
+    DIState _state;
+    DIMode _mode;
     BOOL _isPlaying;
     BOOL _hasMedia;
-    DIMode _mode;
+    BOOL _isCharging;
+    BOOL _dragging;
 }
 
 @property (nonatomic, retain) UIView *pillView;
 
 - (void)showBattery;
 - (void)handleMediaChange;
-- (void)collapse;
+- (void)retractToBubble;
 @end
 
 @implementation DIWindow
 
 @synthesize pillView = _pillView;
 
-#pragma mark - Frames
+#pragma mark - Dynamic layout
 
-- (CGRect)compactFrame {
-    /* CGRectGetWidth/CGRectContainsPoint are external CoreGraphics
-     * symbols in the 7.1 SDK and CoreGraphics is not linked here, so
-     * the geometry is computed directly. */
+/* Everything is derived from the current bounds, so the island adapts
+ * when the screen size or orientation changes instead of assuming a
+ * fixed 320pt-wide portrait layout. CGRectGetWidth/CGRectContainsPoint
+ * are external CoreGraphics symbols in the 7.1 SDK and CoreGraphics is
+ * not linked here, so the geometry is computed directly. */
+
+- (CGFloat)screenWidth {
     CGFloat width = self.bounds.size.width;
-    return CGRectMake((width - 96.0f) / 2.0f, 2.0f, 96.0f, 20.0f);
+    return width > 0.0f ? width : 320.0f;
 }
 
-- (CGRect)expandedFrame {
-    /* CGRectGetWidth/CGRectContainsPoint are external CoreGraphics
-     * symbols in the 7.1 SDK and CoreGraphics is not linked here, so
-     * the geometry is computed directly. */
-    CGFloat width = self.bounds.size.width;
-    return CGRectMake((width - 260.0f) / 2.0f, 2.0f, 260.0f, 52.0f);
+- (CGFloat)topY {
+    CGFloat statusBarHeight =
+        [UIApplication sharedApplication].statusBarFrame.size.height;
+    if (statusBarHeight <= 0.0f || statusBarHeight > 40.0f) {
+        statusBarHeight = 20.0f;
+    }
+    /* Sit inside the status bar band, nudged down 2pt like a real island. */
+    return statusBarHeight > 20.0f ? 2.0f : 1.0f;
+}
+
+- (CGRect)frameForState:(DIState)state {
+    CGFloat width = self.screenWidth;
+    CGFloat pillWidth;
+    CGFloat pillHeight;
+    CGFloat y;
+
+    switch (state) {
+        case DIStateBubble:
+            /* Mini bubble: half of it hides above the top edge. */
+            pillWidth = 52.0f;
+            pillHeight = 26.0f;
+            y = -13.0f;
+            break;
+        case DIStateCompact:
+            pillWidth = 96.0f;
+            pillHeight = 20.0f;
+            y = [self topY];
+            break;
+        case DIStateExpanded:
+        default:
+            /* 260pt on the 4S, narrower on a narrower screen, capped so
+             * it never touches the edges. */
+            pillWidth = width - 60.0f;
+            if (pillWidth > 260.0f) pillWidth = 260.0f;
+            if (pillWidth < 200.0f) pillWidth = 200.0f;
+            pillHeight = 52.0f;
+            y = [self topY];
+            break;
+    }
+
+    return CGRectMake((width - pillWidth) / 2.0f, y, pillWidth, pillHeight);
+}
+
+- (CGFloat)cornerRadiusForState:(DIState)state {
+    switch (state) {
+        case DIStateBubble:   return 13.0f;
+        case DIStateCompact:  return 10.0f;
+        case DIStateExpanded:
+        default:              return 22.0f;
+    }
+}
+
+/* Lay the expanded content out against the pill's current size, so a
+ * narrower/wider island still centres the battery readout and keeps the
+ * play/pause button pinned to the trailing edge. */
+- (void)layoutPillContent {
+    CGRect bounds = _pillView.bounds;
+    CGFloat width = bounds.size.width;
+    CGFloat height = bounds.size.height;
+
+    _bubbleDot.frame = CGRectMake((width - 7.0f) / 2.0f,
+                                  height - 10.0f, 7.0f, 7.0f);
+    _bubbleDot.layer.cornerRadius = 3.5f;
+
+    CGFloat batteryGroupWidth = 18.0f + 8.0f + 64.0f;
+    CGFloat batteryX = (width - batteryGroupWidth) / 2.0f;
+    _batteryIconView.frame = CGRectMake(batteryX, (height - 24.0f) / 2.0f,
+                                        18.0f, 24.0f);
+    _batteryLabel.frame = CGRectMake(batteryX + 26.0f, 0.0f, 64.0f, height);
+
+    _playPauseButton.frame = CGRectMake(width - 54.0f, (height - 40.0f) / 2.0f,
+                                        40.0f, 40.0f);
+    _titleLabel.frame = CGRectMake(18.0f, 4.0f,
+                                   width - 54.0f - 26.0f, height - 8.0f);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (_pillView != nil && !_dragging) {
+        _pillView.frame = [self frameForState:_state];
+        [self layoutPillContent];
+    }
+}
+
+- (void)orientationChanged:(NSNotification *)notification {
+    /* Re-derive the geometry for the new orientation and animate into it. */
+    [UIView animateWithDuration:0.3
+                     animations:^{
+                         _pillView.frame = [self frameForState:_state];
+                         [self layoutPillContent];
+                     }];
 }
 
 #pragma mark - Drawn icons (no emoji/font dependency on iOS 6)
@@ -131,8 +238,8 @@ typedef enum {
 
 #pragma mark - Setup
 
-- (UILabel *)newLabelWithFrame:(CGRect)frame font:(UIFont *)font alignment:(NSTextAlignment)alignment {
-    UILabel *label = [[UILabel alloc] initWithFrame:frame];
+- (UILabel *)newLabelWithFont:(UIFont *)font alignment:(NSTextAlignment)alignment {
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
     label.backgroundColor = [UIColor clearColor];
     label.textColor = [UIColor whiteColor];
     label.font = font;
@@ -152,14 +259,18 @@ typedef enum {
     self.backgroundColor = [UIColor clearColor];
     self.opaque = NO;
     self.userInteractionEnabled = YES;
-    _mode = DIModeCompact;
-    _expanded = NO;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth |
+                            UIViewAutoresizingFlexibleHeight;
+    _state = DIStateBubble;
+    _mode = DIModeManual;
     _isPlaying = NO;
     _hasMedia = NO;
+    _isCharging = NO;
+    _dragging = NO;
 
-    _pillView = [[UIView alloc] initWithFrame:[self compactFrame]];
+    _pillView = [[UIView alloc] initWithFrame:[self frameForState:DIStateBubble]];
     _pillView.backgroundColor = [UIColor blackColor];
-    _pillView.layer.cornerRadius = 10.0f;
+    _pillView.layer.cornerRadius = [self cornerRadiusForState:DIStateBubble];
     _pillView.layer.borderWidth = 0.5f;
     _pillView.layer.borderColor = [[UIColor colorWithWhite:1.0f alpha:0.10f] CGColor];
     _pillView.layer.shadowColor = [[UIColor blackColor] CGColor];
@@ -169,26 +280,27 @@ typedef enum {
     _pillView.userInteractionEnabled = YES;
     [self addSubview:_pillView];
 
-    /* Expanded-content layout is fixed against the 260x52 expanded pill;
-     * everything is faded out while compact. */
-    _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectMake(66.0f, 14.0f, 18.0f, 24.0f)];
+    /* Status dot visible on the retracted bubble. */
+    _bubbleDot = [[UIView alloc] initWithFrame:CGRectZero];
+    _bubbleDot.backgroundColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
+    _bubbleDot.userInteractionEnabled = NO;
+    [_pillView addSubview:_bubbleDot];
+
+    _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectZero];
     _batteryIconView.image = [[self class] boltImage];
     _batteryIconView.alpha = 0.0f;
     [_pillView addSubview:_batteryIconView];
 
-    _batteryLabel = [self newLabelWithFrame:CGRectMake(92.0f, 0.0f, 104.0f, 52.0f)
-                                    font:[UIFont boldSystemFontOfSize:19.0f]
-                               alignment:NSTextAlignmentLeft];
+    _batteryLabel = [self newLabelWithFont:[UIFont boldSystemFontOfSize:19.0f]
+                                 alignment:NSTextAlignmentLeft];
     [_pillView addSubview:_batteryLabel];
 
-    _titleLabel = [self newLabelWithFrame:CGRectMake(18.0f, 4.0f, 178.0f, 44.0f)
-                                  font:[UIFont boldSystemFontOfSize:14.0f]
-                             alignment:NSTextAlignmentLeft];
+    _titleLabel = [self newLabelWithFont:[UIFont boldSystemFontOfSize:14.0f]
+                               alignment:NSTextAlignmentLeft];
     _titleLabel.numberOfLines = 2;
     [_pillView addSubview:_titleLabel];
 
     _playPauseButton = [[UIButton buttonWithType:UIButtonTypeCustom] retain];
-    _playPauseButton.frame = CGRectMake(206.0f, 6.0f, 40.0f, 40.0f);
     _playPauseButton.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.13f];
     _playPauseButton.layer.cornerRadius = 20.0f;
     _playPauseButton.layer.masksToBounds = YES;
@@ -207,9 +319,21 @@ typedef enum {
     [_pillView addGestureRecognizer:tap];
     [tap release];
 
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                                          action:@selector(pillPanned:)];
+    pan.delegate = self;
+    pan.maximumNumberOfTouches = 1;
+    [_pillView addGestureRecognizer:pan];
+    [pan release];
+
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self
+               selector:@selector(orientationChanged:)
+                   name:UIApplicationDidChangeStatusBarOrientationNotification
+                 object:nil];
+
     /* Battery: UIDevice only reports state/level once monitoring is on. */
     [UIDevice currentDevice].batteryMonitoringEnabled = YES;
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self
                selector:@selector(batteryStateChanged:)
                    name:UIDeviceBatteryStateDidChangeNotification
@@ -238,17 +362,20 @@ typedef enum {
                    name:@"SBMediaNowPlayingChangedNotification"
                  object:nil];
 
+    [self layoutPillContent];
     [self updateBatteryLabel];
     [self updateMediaContent];
+    [self updateBubbleDot];
     return self;
 }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [_collapseTimer invalidate];
-    [_collapseTimer release];
+    [_autoHideTimer invalidate];
+    [_autoHideTimer release];
     [_musicPlayer endGeneratingPlaybackNotifications];
     [_musicPlayer release];
+    [_bubbleDot release];
     [_batteryIconView release];
     [_batteryLabel release];
     [_titleLabel release];
@@ -260,17 +387,27 @@ typedef enum {
 #pragma mark - Touch handling
 
 /* The window covers the whole screen for positioning, but only the pill
- * itself may swallow touches; everything else falls through to SpringBoard
- * and the frontmost app. */
+ * (plus a slightly larger grab area around the retracted bubble, so the
+ * swipe-down is easy to catch) may swallow touches; everything else
+ * falls through to SpringBoard and the frontmost app. */
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     if (_pillView == nil || _pillView.hidden) {
         return NO;
     }
-    CGRect pillFrame = _pillView.frame;
-    return point.x >= pillFrame.origin.x &&
-           point.x < pillFrame.origin.x + pillFrame.size.width &&
-           point.y >= pillFrame.origin.y &&
-           point.y < pillFrame.origin.y + pillFrame.size.height;
+    CGRect hitFrame = _pillView.frame;
+    if (_state == DIStateBubble) {
+        CGFloat width = self.screenWidth;
+        hitFrame = CGRectMake((width - 110.0f) / 2.0f, 0.0f, 110.0f, 32.0f);
+    } else {
+        hitFrame.origin.x -= 6.0f;
+        hitFrame.origin.y -= 4.0f;
+        hitFrame.size.width += 12.0f;
+        hitFrame.size.height += 8.0f;
+    }
+    return point.x >= hitFrame.origin.x &&
+           point.x < hitFrame.origin.x + hitFrame.size.width &&
+           point.y >= hitFrame.origin.y &&
+           point.y < hitFrame.origin.y + hitFrame.size.height;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
@@ -279,73 +416,150 @@ typedef enum {
     return ![touch.view isDescendantOfView:_playPauseButton];
 }
 
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
+        /* Vertical pulls only. A horizontal swipe is a home-screen page
+         * change — Cylinder's territory — and must pass untouched. */
+        CGPoint translation =
+            [(UIPanGestureRecognizer *)gestureRecognizer translationInView:_pillView];
+        return fabsf(translation.y) > fabsf(translation.x);
+    }
+    return YES;
+}
+
 - (void)pillTapped:(UITapGestureRecognizer *)recognizer {
     if (recognizer.state != UIGestureRecognizerStateRecognized) {
         return;
     }
-    [self cancelCollapseTimer];
-    if (_expanded) {
-        [self collapse];
+    [self cancelAutoHideTimer];
+    if (_state == DIStateExpanded) {
+        [self setState:DIStateCompact mode:_mode];
+        [self scheduleAutoHideAfter:3.0];
     } else {
         [self updateBatteryLabel];
         [self updateMediaContent];
-        [self setExpanded:YES mode:DIModeManual];
+        [self setState:DIStateExpanded mode:DIModeManual];
+        [self scheduleAutoHideAfter:6.0];
     }
 }
 
-#pragma mark - Expansion
+- (void)pillPanned:(UIPanGestureRecognizer *)recognizer {
+    CGPoint translation = [recognizer translationInView:self];
+    CGPoint velocity = [recognizer velocityInView:self];
 
-- (void)cancelCollapseTimer {
-    [_collapseTimer invalidate];
-    [_collapseTimer release];
-    _collapseTimer = nil;
+    if (recognizer.state == UIGestureRecognizerStateBegan) {
+        _dragging = YES;
+        [self cancelAutoHideTimer];
+    } else if (recognizer.state == UIGestureRecognizerStateChanged) {
+        /* The pill follows the finger, clamped to a short travel. */
+        CGRect frame = [self frameForState:_state];
+        CGFloat offset = translation.y;
+        if (offset > 44.0f) offset = 44.0f;
+        if (offset < -44.0f) offset = -44.0f;
+        frame.origin.y += offset;
+        _pillView.frame = frame;
+    } else if (recognizer.state == UIGestureRecognizerStateEnded ||
+               recognizer.state == UIGestureRecognizerStateCancelled) {
+        _dragging = NO;
+        BOOL pulledDown = translation.y > 24.0f || velocity.y > 350.0f;
+        BOOL pushedUp = translation.y < -24.0f || velocity.y < -350.0f;
+
+        if (pulledDown && _state != DIStateExpanded) {
+            /* Swipe down from the top: pull the island out. */
+            [self updateBatteryLabel];
+            [self updateMediaContent];
+            DIMode mode = (_isPlaying && _hasMedia) ? DIModeMedia : DIModeManual;
+            [self setState:DIStateExpanded mode:mode];
+            [self scheduleAutoHideAfter:6.0];
+        } else if (pushedUp && _state != DIStateBubble) {
+            [self retractToBubble];
+        } else {
+            /* Not enough travel: spring back to the current state. */
+            [self setState:_state mode:_mode];
+            if (_state != DIStateBubble) {
+                [self scheduleAutoHideAfter:4.0];
+            }
+        }
+    }
 }
 
-- (void)scheduleCollapseAfter:(NSTimeInterval)delay {
-    [self cancelCollapseTimer];
-    _collapseTimer = [[NSTimer scheduledTimerWithTimeInterval:delay
+#pragma mark - State machine
+
+- (void)cancelAutoHideTimer {
+    [_autoHideTimer invalidate];
+    [_autoHideTimer release];
+    _autoHideTimer = nil;
+}
+
+- (void)scheduleAutoHideAfter:(NSTimeInterval)delay {
+    [self cancelAutoHideTimer];
+    _autoHideTimer = [[NSTimer scheduledTimerWithTimeInterval:delay
                                                         target:self
-                                                      selector:@selector(collapseTimerFired:)
+                                                      selector:@selector(autoHideTimerFired:)
                                                       userInfo:nil
                                                        repeats:NO] retain];
 }
 
-- (void)collapseTimerFired:(NSTimer *)timer {
-    [self cancelCollapseTimer];
-    if (_mode == DIModeBattery && _isPlaying && _hasMedia) {
-        /* The charging transient is over; hand the pill back to media. */
-        [self setExpanded:YES mode:DIModeMedia];
-    } else if (_mode == DIModeBattery || _mode == DIModeMedia) {
-        [self collapse];
+- (void)autoHideTimerFired:(NSTimer *)timer {
+    [self cancelAutoHideTimer];
+    if (_mode == DIModeBattery && _isPlaying && _hasMedia &&
+        _state == DIStateExpanded) {
+        /* Charging transient over, music still playing: show media
+         * briefly, then retract. */
+        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self scheduleAutoHideAfter:4.0];
+    } else {
+        [self retractToBubble];
     }
 }
 
-- (void)collapse {
-    [self cancelCollapseTimer];
-    [self setExpanded:NO mode:DIModeCompact];
+- (void)retractToBubble {
+    [self cancelAutoHideTimer];
+    [self setState:DIStateBubble mode:_mode];
 }
 
-- (void)setExpanded:(BOOL)expanded mode:(DIMode)mode {
-    _expanded = expanded;
+- (void)updateBubbleDot {
+    UIColor *color;
+    if (_isPlaying && _hasMedia) {
+        color = [UIColor colorWithRed:0.20f green:0.85f blue:0.35f alpha:1.0f];
+    } else if (_isCharging) {
+        color = [UIColor colorWithRed:1.0f green:0.80f blue:0.10f alpha:1.0f];
+    } else if (_hasMedia) {
+        color = [UIColor whiteColor];
+    } else {
+        color = [UIColor colorWithWhite:0.55f alpha:1.0f];
+    }
+    _bubbleDot.backgroundColor = color;
+}
+
+- (void)setState:(DIState)state mode:(DIMode)mode {
+    _state = state;
     _mode = mode;
 
-    BOOL showBattery = expanded && (mode == DIModeBattery || (mode == DIModeManual && !_hasMedia));
-    BOOL showMedia = expanded && (mode == DIModeMedia || (mode == DIModeManual && _hasMedia));
+    BOOL expanded = (state == DIStateExpanded);
+    BOOL showBattery = expanded &&
+        (mode == DIModeBattery || (mode == DIModeManual && !_hasMedia));
+    BOOL showMedia = expanded &&
+        (mode == DIModeMedia || (mode == DIModeManual && _hasMedia));
 
     _playPauseButton.enabled = showMedia;
+    [self updateBubbleDot];
 
-    CGRect targetFrame = expanded ? [self expandedFrame] : [self compactFrame];
-    CGFloat targetRadius = expanded ? 22.0f : 10.0f;
+    CGRect targetFrame = [self frameForState:state];
+    CGFloat targetRadius = [self cornerRadiusForState:state];
     CGFloat batteryAlpha = showBattery ? 1.0f : 0.0f;
     CGFloat mediaAlpha = showMedia ? 1.0f : 0.0f;
+    CGFloat dotAlpha = (state == DIStateBubble) ? 1.0f : 0.0f;
 
-    [UIView animateWithDuration:0.35
+    [UIView animateWithDuration:0.38
                           delay:0.0
                         options:UIViewAnimationOptionCurveEaseInOut |
                                 UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
                          _pillView.frame = targetFrame;
                          _pillView.layer.cornerRadius = targetRadius;
+                         [self layoutPillContent];
+                         _bubbleDot.alpha = dotAlpha;
                          _batteryIconView.alpha = batteryAlpha;
                          _batteryLabel.alpha = batteryAlpha;
                          _titleLabel.alpha = mediaAlpha;
@@ -370,20 +584,24 @@ typedef enum {
 
 - (void)showBattery {
     [self updateBatteryLabel];
-    [self setExpanded:YES mode:DIModeBattery];
-    [self scheduleCollapseAfter:3.0];
+    [self setState:DIStateExpanded mode:DIModeBattery];
+    [self scheduleAutoHideAfter:3.0];
 }
 
 - (void)batteryStateChanged:(NSNotification *)notification {
     UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
-    if (state == UIDeviceBatteryStateCharging || state == UIDeviceBatteryStateFull) {
+    _isCharging = (state == UIDeviceBatteryStateCharging ||
+                   state == UIDeviceBatteryStateFull);
+    [self updateBubbleDot];
+    if (_isCharging) {
         [self showBattery];
-    } else if (_mode == DIModeBattery) {
-        [self cancelCollapseTimer];
+    } else if (_mode == DIModeBattery && _state == DIStateExpanded) {
+        [self cancelAutoHideTimer];
         if (_isPlaying && _hasMedia) {
-            [self setExpanded:YES mode:DIModeMedia];
+            [self setState:DIStateExpanded mode:DIModeMedia];
+            [self scheduleAutoHideAfter:4.0];
         } else {
-            [self collapse];
+            [self retractToBubble];
         }
     }
 }
@@ -451,28 +669,32 @@ typedef enum {
     [_playPauseButton setImage:(_isPlaying ? [[self class] pauseImage]
                                            : [[self class] playImage])
                       forState:UIControlStateNormal];
+    [self updateBubbleDot];
 }
 
 - (void)handleMediaChange {
+    BOOL wasPlaying = _isPlaying;
     [self updateMediaContent];
 
     if (_isPlaying && _hasMedia) {
-        if (_mode == DIModeBattery && _expanded) {
+        if (_mode == DIModeBattery && _state == DIStateExpanded) {
             /* Let the 3-second charging transient finish; its timer
              * hands the pill back to media. */
             return;
         }
-        [self cancelCollapseTimer];
-        if (_mode != DIModeManual) {
-            [self setExpanded:YES mode:DIModeMedia];
-        } else if (_expanded) {
-            /* Refresh which content the manually opened pill shows. */
-            [self setExpanded:YES mode:DIModeManual];
+        if (_mode == DIModeManual && _state == DIStateExpanded) {
+            /* Already open by hand: just refresh the content. */
+            [self setState:DIStateExpanded mode:DIModeManual];
+            return;
         }
-    } else if (_mode == DIModeMedia) {
+        /* Playback started or track changed: pop out, then retract. */
+        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self scheduleAutoHideAfter:4.0];
+    } else if (wasPlaying && _mode == DIModeMedia) {
         /* Playback paused/stopped: keep the button reachable briefly,
-         * then return to the compact pill. */
-        [self scheduleCollapseAfter:3.0];
+         * then retract into the bubble. */
+        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self scheduleAutoHideAfter:3.0];
     }
 }
 
@@ -495,6 +717,8 @@ typedef enum {
     [_playPauseButton setImage:(_isPlaying ? [[self class] pauseImage]
                                            : [[self class] playImage])
                       forState:UIControlStateNormal];
+    [self updateBubbleDot];
+    [self scheduleAutoHideAfter:4.0];
 
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(updateMediaContent)
