@@ -20,10 +20,13 @@ targets:
       path: DynamicPeninsula26/Info.plist
       properties:
         CFBundleDisplayName: Peninsula26
-        UILaunchStoryboardName: ""
+        UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSSupportsLiveActivities: true
+        NSAppleMusicUsageDescription: "Afficher le titre en cours dans la péninsule."
+        NSFocusStatusUsageDescription: "Afficher l'état Focus dans la péninsule."
+        NSBluetoothAlwaysUsageDescription: "DynamicPeninsula26 affiche vos accessoires Bluetooth connectés (nom et batterie quand elle est exposée) dans la péninsule."
         UIBackgroundModes:
           - audio
         UISupportedInterfaceOrientations:
