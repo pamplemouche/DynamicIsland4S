@@ -22,6 +22,9 @@ struct NotchGeometry {
     /// its silhouette exactly.
     var cutoutCornerRadius: CGFloat
     var screenWidth: CGFloat
+    /// Vertical offset of the cutout from the top edge (Dynamic Island
+    /// floats ~11.33pt below it; a notch is flush).
+    var cutoutTopY: CGFloat = 0
 
     /// The pill at rest: exactly the cutout, so it disappears behind
     /// the hardware. On a Dynamic Island device it matches the island;
@@ -38,13 +41,13 @@ struct NotchGeometry {
     /// The pill when something happens: it grows out of the cutout,
     /// wider and deeper, keeping the cutout's corner language.
     var expandedSize: CGSize {
-        let width = min(screenWidth - 24, max(cutoutWidth + 110, 300))
-        let height = cutoutHeight + 34
+        let width = min(screenWidth - 22, 380)
+        let height = max(84, cutoutHeight + 48)
         return CGSize(width: width, height: height)
     }
 
     var expandedCornerRadius: CGFloat {
-        max(cutoutCornerRadius + 6, 28)
+        36
     }
 
     static func current() -> NotchGeometry {
@@ -63,21 +66,23 @@ struct NotchGeometry {
                                  cutoutWidth: known.width,
                                  cutoutHeight: known.height,
                                  cutoutCornerRadius: known.radius,
-                                 screenWidth: width)
+                                 screenWidth: width,
+                                 cutoutTopY: known.kind == .dynamicIsland ? 11.33 : 0)
         }
 
         // Unknown model: infer from the safe area. A top inset around
         // 59pt is a Dynamic Island, 44-50pt a notch, 20pt or less none.
         if topInset >= 54 {
             return NotchGeometry(kind: .dynamicIsland,
-                                 cutoutWidth: 126, cutoutHeight: topInset,
-                                 cutoutCornerRadius: 20, screenWidth: width)
+                                 cutoutWidth: 126, cutoutHeight: 37.33,
+                                 cutoutCornerRadius: 18.67, screenWidth: width,
+                                 cutoutTopY: 11.33)
         } else if topInset >= 40 {
             // Notch width scales roughly with screen width.
             return NotchGeometry(kind: .notch,
-                                 cutoutWidth: width * 0.56,
-                                 cutoutHeight: topInset,
-                                 cutoutCornerRadius: 24, screenWidth: width)
+                                 cutoutWidth: width * 0.44,
+                                 cutoutHeight: 32,
+                                 cutoutCornerRadius: 20, screenWidth: width)
         } else {
             return NotchGeometry(kind: .none,
                                  cutoutWidth: 0,
@@ -122,27 +127,36 @@ struct NotchGeometry {
         // iPhone 12 / 12 Pro / 13 / 13 Pro / 14
         "iPhone13,2": .init(kind: .notch, width: 215, height: 32, radius: 24),
         "iPhone13,3": .init(kind: .notch, width: 215, height: 32, radius: 24),
-        "iPhone14,5": .init(kind: .notch, width: 176, height: 32, radius: 22),
-        "iPhone14,2": .init(kind: .notch, width: 176, height: 32, radius: 22),
-        "iPhone14,7": .init(kind: .notch, width: 176, height: 32, radius: 22),
+        "iPhone14,5": .init(kind: .notch, width: 161, height: 32, radius: 20),
+        "iPhone14,2": .init(kind: .notch, width: 161, height: 32, radius: 20),
+        "iPhone14,7": .init(kind: .notch, width: 161, height: 32, radius: 20),
         // iPhone 12 mini / 13 mini
         "iPhone13,1": .init(kind: .notch, width: 215, height: 32, radius: 24),
-        "iPhone14,4": .init(kind: .notch, width: 176, height: 32, radius: 22),
+        "iPhone14,4": .init(kind: .notch, width: 161, height: 32, radius: 20),
         // iPhone 12 Pro Max / 13 Pro Max / 14 Plus
         "iPhone13,4": .init(kind: .notch, width: 215, height: 32, radius: 24),
-        "iPhone14,3": .init(kind: .notch, width: 176, height: 32, radius: 22),
-        "iPhone14,8": .init(kind: .notch, width: 176, height: 32, radius: 22),
+        "iPhone14,3": .init(kind: .notch, width: 161, height: 32, radius: 20),
+        "iPhone14,8": .init(kind: .notch, width: 161, height: 32, radius: 20),
         // Dynamic Island models (14 Pro and later, incl. 16e-less line)
-        "iPhone15,2": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone15,3": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone15,4": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone15,5": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone16,1": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone16,2": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone17,1": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone17,2": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone17,3": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone17,4": .init(kind: .dynamicIsland, width: 126, height: 37, radius: 20),
-        "iPhone17,5": .init(kind: .notch, width: 176, height: 32, radius: 22),
+        "iPhone15,2": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone15,3": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone15,4": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone15,5": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone16,1": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone16,2": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone17,1": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone17,2": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone17,3": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone17,4": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone17,5": .init(kind: .notch, width: 161, height: 32, radius: 20),
+        // iPhone 17 line / Air / 17e
+        "iPhone18,1": .init(kind: .dynamicIsland, width: 128, height: 37.33, radius: 18.67),
+        "iPhone18,2": .init(kind: .dynamicIsland, width: 130, height: 38, radius: 19),
+        "iPhone18,3": .init(kind: .dynamicIsland, width: 128, height: 37.33, radius: 18.67),
+        "iPhone18,4": .init(kind: .dynamicIsland, width: 126, height: 37.33, radius: 18.67),
+        "iPhone18,5": .init(kind: .notch, width: 161, height: 32, radius: 20),
+        // iPhone SE 2 / 3: no cutout, still iOS 26 capable
+        "iPhone12,8": .init(kind: .none, width: 0, height: 20, radius: 13),
+        "iPhone14,6": .init(kind: .none, width: 0, height: 20, radius: 13),
     ]
 }

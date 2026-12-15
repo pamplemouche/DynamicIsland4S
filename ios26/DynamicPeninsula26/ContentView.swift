@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var geometry = NotchGeometry.current()
     @State private var pipOn = false
     @State private var liveActivityOn = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -39,10 +40,17 @@ struct ContentView: View {
                           isExpanded: model.isExpanded) {
                 model.toggleManual()
             }
+            .padding(.top, model.isExpanded ? 0 : geometry.cutoutTopY)
             .ignoresSafeArea(edges: .top)
         }
         .onAppear {
             geometry = NotchGeometry.current()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.bluetooth.refreshConnectedPeripherals()
+                geometry = NotchGeometry.current()
+            }
         }
     }
 
@@ -97,9 +105,6 @@ struct ContentView: View {
                     model.present(.charging(percent: model.monitor.batteryPercent),
                                   duration: 3)
                 }
-                Button("Minuteur 5 min") {
-                    model.startTimer(minutes: 5)
-                }
                 Button("Musique") {
                     if let title = model.monitor.musicTitle {
                         model.present(.music(title: title,
@@ -116,6 +121,8 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .tint(.white)
+
+            TimerControlsView(timer: model.timer)
         }
     }
 
@@ -128,6 +135,11 @@ struct ContentView: View {
             Toggle("Afficher la musique", isOn: $model.showMusic)
             Toggle("Afficher les appels", isOn: $model.showCalls)
             Toggle("Afficher l'enregistrement d'écran", isOn: $model.showRecording)
+            Toggle("Afficher les accessoires Bluetooth", isOn: $model.showBluetooth)
+                .onChange(of: model.showBluetooth) { _, enabled in
+                    if enabled { model.bluetooth.start() } else { model.bluetooth.stop() }
+                }
+            Toggle("Volume, luminosité, réseau", isOn: $model.showEnvironment)
             HStack {
                 Text("Rétraction auto")
                 Spacer()
@@ -149,5 +161,37 @@ struct ContentView: View {
              + "l'app — et la géométrie épouse l'encoche pour que le repos soit invisible.")
             .font(.footnote)
             .foregroundStyle(.white.opacity(0.55))
+    }
+}
+
+
+struct TimerControlsView: View {
+    @ObservedObject var timer: TimerEngine
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if timer.isActive || timer.state == .finished {
+                Text(timer.remainingText)
+                    .font(.title.monospacedDigit().bold())
+                    .foregroundStyle(.white)
+                HStack(spacing: 10) {
+                    if timer.state == .running {
+                        Button("Pause") { timer.pause() }
+                    } else if timer.state == .paused {
+                        Button("Reprendre") { timer.resume() }
+                    }
+                    Button("+1 min") { timer.addMinute() }
+                    Button("Annuler", role: .destructive) { timer.cancel() }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(TimerEngine.presets) { preset in
+                        Button(preset.label) { timer.start(preset: preset) }
+                    }
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
     }
 }

@@ -68,6 +68,10 @@ final class PeninsulaModel: ObservableObject {
     @Published var isExpanded = false
 
     let monitor = SystemMonitor()
+    let bluetooth = BluetoothMonitor()
+    let environment = EnvironmentMonitor()
+    let timer = TimerEngine()
+    private var lastBluetoothName: String?
     private var retractWork: DispatchWorkItem?
     private var cancellables = Set<AnyCancellable>()
     private var lastCharging = false
@@ -80,6 +84,8 @@ final class PeninsulaModel: ObservableObject {
     @AppStorage("showCalls") var showCalls = true
     @AppStorage("showRecording") var showRecording = true
     @AppStorage("autoRetractSeconds") var autoRetractSeconds = 4.0
+    @AppStorage("showBluetooth") var showBluetooth = true
+    @AppStorage("showEnvironment") var showEnvironment = true
 
     init() {
         monitor.objectWillChange
@@ -92,6 +98,47 @@ final class PeninsulaModel: ObservableObject {
         lastMusicTitle = monitor.musicTitle
         lastRecording = monitor.isScreenRecording
         lastInCall = monitor.isInCall
+
+        bluetooth.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.reactToBluetooth() }
+            }
+            .store(in: &cancellables)
+        if showBluetooth { bluetooth.start() }
+
+        environment.onEvent = { [weak self] event in
+            guard let self, self.showEnvironment else { return }
+            self.present(event, duration: 2.5)
+        }
+
+        timer.batteryPercentProvider = { [weak self] in
+            self?.monitor.batteryPercent ?? -1
+        }
+        timer.onEvent = { [weak self] event in
+            guard let self else { return }
+            if event == .idle {
+                self.retract()
+            } else if case .timer = event {
+                self.present(event, duration: 5)
+            } else {
+                self.present(event, duration: 4)
+            }
+        }
+    }
+
+    private func reactToBluetooth() {
+        guard showBluetooth,
+              let name = bluetooth.connectedDeviceName,
+              name != lastBluetoothName else {
+            lastBluetoothName = bluetooth.connectedDeviceName
+            return
+        }
+        lastBluetoothName = name
+        let subtitle = bluetooth.batteryPercent.map { "Batterie \($0)%" } ?? "Connecté"
+        present(.custom(title: name, subtitle: subtitle,
+                        symbol: "dot.radiowaves.left.and.right"),
+                duration: autoRetractSeconds)
     }
 
     private func reactToMonitor() {
@@ -113,9 +160,51 @@ final class PeninsulaModel: ObservableObject {
         lastMusicTitle = monitor.musicTitle
         lastRecording = monitor.isScreenRecording
         lastInCall = monitor.isInCall
+
+        bluetooth.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.reactToBluetooth() }
+            }
+            .store(in: &cancellables)
+        if showBluetooth { bluetooth.start() }
+
+        environment.onEvent = { [weak self] event in
+            guard let self, self.showEnvironment else { return }
+            self.present(event, duration: 2.5)
+        }
+
+        timer.batteryPercentProvider = { [weak self] in
+            self?.monitor.batteryPercent ?? -1
+        }
+        timer.onEvent = { [weak self] event in
+            guard let self else { return }
+            if event == .idle {
+                self.retract()
+            } else if case .timer = event {
+                self.present(event, duration: 5)
+            } else {
+                self.present(event, duration: 4)
+            }
+        }
+    }
+
+    private func reactToBluetooth() {
+        guard showBluetooth,
+              let name = bluetooth.connectedDeviceName,
+              name != lastBluetoothName else {
+            lastBluetoothName = bluetooth.connectedDeviceName
+            return
+        }
+        lastBluetoothName = name
+        let subtitle = bluetooth.batteryPercent.map { "Batterie \($0)%" } ?? "Connecté"
+        present(.custom(title: name, subtitle: subtitle,
+                        symbol: "dot.radiowaves.left.and.right"),
+                duration: autoRetractSeconds)
     }
 
     func present(_ newEvent: PeninsulaEvent, duration: TimeInterval) {
+        Haptics.prepare()
         event = newEvent
         withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
             isExpanded = true
@@ -140,6 +229,7 @@ final class PeninsulaModel: ObservableObject {
     }
 
     func toggleManual() {
+        Haptics.tap()
         if isExpanded {
             retract()
         } else {
@@ -155,7 +245,6 @@ final class PeninsulaModel: ObservableObject {
     }
 
     func startTimer(minutes: Int) {
-        present(.timer(endDate: Date().addingTimeInterval(TimeInterval(minutes * 60))),
-                duration: 5)
+        timer.start(duration: TimeInterval(minutes * 60))
     }
 }

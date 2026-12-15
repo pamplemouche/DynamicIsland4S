@@ -34,13 +34,19 @@ struct PeninsulaView: View {
 
             if isExpanded {
                 HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(event.accent.opacity(0.18))
+                    if case .music(_, _, let playing) = event {
+                        WaveformView(isPlaying: playing, accent: event.accent)
                             .frame(width: 40, height: 40)
-                        Image(systemName: event.symbolName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(event.accent)
+                            .background(event.accent.opacity(0.18), in: Circle())
+                    } else {
+                        ZStack {
+                            Circle()
+                                .fill(event.accent.opacity(0.18))
+                                .frame(width: 40, height: 40)
+                            Image(systemName: event.symbolName)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(event.accent)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(event.title)
