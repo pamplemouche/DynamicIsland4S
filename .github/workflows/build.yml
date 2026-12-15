@@ -1,0 +1,124 @@
+name: Build DynamicIsland4S
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: armv7 / iOS 6.0 deployment / SDK 7.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      THEOS: ${{ github.workspace }}/theos
+      THEOS_PACKAGE_SCHEME: ""
+      # Pinned so a future Theos/SDK change cannot silently drop armv7
+      # or iOS 6 deployment support from this legacy tweak.
+      THEOS_COMMIT: cdc3404953920f96877a4701ed083f64616d7d4c
+      IOS_SDKS_COMMIT: 189a487850e3351cf624b5cef9c8317138c89b05
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential fakeroot rsync curl perl zip unzip git \
+            libxml2 libtinfo6 xz-utils file
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true
+
+      - name: Install Theos
+        run: |
+          git init "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/theos/theos.git
+          git -C "$THEOS" fetch --depth 1 origin "$THEOS_COMMIT"
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+
+      - name: Install iOS toolchain (clang/ld64/ldid)
+        run: |
+          mkdir -p "$THEOS/toolchain"
+          curl -fsSL \
+            https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz \
+            | tar -xJf - -C "$THEOS/toolchain"
+          "$THEOS/toolchain/linux/iphone/bin/clang" --version
+
+      - name: Install iPhoneOS 7.1 SDK
+        run: |
+          # theos/sdks no longer ships pre-9.3 SDKs in its releases, so the
+          # 7.1 SDK comes from the qianjigui/iOS-sdks archive, sparse-cloned
+          # so only iPhoneOS7.1.sdk is downloaded. In that archive the SDK
+          # is a split zip (iPhoneOS7.1.sdk.zip.001 ... .005) inside the
+          # iPhoneOS7.1.sdk directory, so the parts are joined and unzipped.
+          # The result must stay the ONLY iPhoneOS SDK in $THEOS/sdks: the
+          # Makefile uses TARGET = iphone:clang:latest:6.0, and "latest"
+          # has to mean 7.1.
+          git clone --depth 1 --filter=blob:none --sparse --no-checkout \
+            https://github.com/qianjigui/iOS-sdks.git "$RUNNER_TEMP/iOS-sdks"
+          git -C "$RUNNER_TEMP/iOS-sdks" fetch --depth 1 origin "$IOS_SDKS_COMMIT"
+          git -C "$RUNNER_TEMP/iOS-sdks" sparse-checkout set iPhoneOS7.1.sdk
+          git -C "$RUNNER_TEMP/iOS-sdks" checkout --detach "$IOS_SDKS_COMMIT"
+          cat "$RUNNER_TEMP/iOS-sdks/iPhoneOS7.1.sdk"/iPhoneOS7.1.sdk.zip.* \
+            > "$RUNNER_TEMP/iPhoneOS7.1.sdk.zip"
+          mkdir -p "$RUNNER_TEMP/sdk-extract"
+          unzip -q -o "$RUNNER_TEMP/iPhoneOS7.1.sdk.zip" \
+            -d "$RUNNER_TEMP/sdk-extract"
+          if [ -d "$RUNNER_TEMP/sdk-extract/iPhoneOS7.1.sdk" ]; then
+            sdk_src="$RUNNER_TEMP/sdk-extract/iPhoneOS7.1.sdk"
+          else
+            sdk_src="$RUNNER_TEMP/sdk-extract"
+          fi
+          test -f "$sdk_src/SDKSettings.plist"
+          test -d "$sdk_src/System/Library/Frameworks/UIKit.framework"
+          test -d "$sdk_src/System/Library/Frameworks/MediaPlayer.framework"
+          test -d "$sdk_src/System/Library/Frameworks/QuartzCore.framework"
+          rm -rf "$THEOS/sdks"
+          mkdir -p "$THEOS/sdks"
+          cp -a "$sdk_src" "$THEOS/sdks/iPhoneOS7.1.sdk"
+          ls -1 "$THEOS/sdks"
+
+      - name: Build package
+        run: make package FINALPACKAGE=1
+
+      - name: Verify package
+        run: |
+          deb="$(find packages -maxdepth 1 -name '*.deb' -print -quit)"
+          test -n "$deb"
+          echo "Package: $deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+          tmp="$(mktemp -d)"
+          dpkg-deb -x "$deb" "$tmp"
+          dylib="$tmp/Library/MobileSubstrate/DynamicLibraries/DynamicIsland4S.dylib"
+          plist="$tmp/Library/MobileSubstrate/DynamicLibraries/DynamicIsland4S.plist"
+          test -f "$dylib"
+          test -f "$plist"
+          grep -F 'com.apple.springboard' "$plist"
+
+          file "$dylib" | tee "$RUNNER_TEMP/file.txt"
+          grep -q 'armv7' "$RUNNER_TEMP/file.txt"
+
+          "$THEOS/toolchain/linux/iphone/bin/otool" -l "$dylib" \
+            | grep -A 3 'LC_VERSION_MIN_IPHONEOS'
+          "$THEOS/toolchain/linux/iphone/bin/otool" -L "$dylib"
+          sha256sum "$deb"
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DynamicIsland4S-deb
+          path: packages/*.deb
+          if-no-files-found: error
+          retention-days: 30
