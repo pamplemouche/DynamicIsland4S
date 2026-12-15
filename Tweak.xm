@@ -60,12 +60,18 @@ typedef enum {
 #pragma mark - Frames
 
 - (CGRect)compactFrame {
-    CGFloat width = CGRectGetWidth(self.bounds);
+    /* CGRectGetWidth/CGRectContainsPoint are external CoreGraphics
+     * symbols in the 7.1 SDK and CoreGraphics is not linked here, so
+     * the geometry is computed directly. */
+    CGFloat width = self.bounds.size.width;
     return CGRectMake((width - 96.0f) / 2.0f, 2.0f, 96.0f, 20.0f);
 }
 
 - (CGRect)expandedFrame {
-    CGFloat width = CGRectGetWidth(self.bounds);
+    /* CGRectGetWidth/CGRectContainsPoint are external CoreGraphics
+     * symbols in the 7.1 SDK and CoreGraphics is not linked here, so
+     * the geometry is computed directly. */
+    CGFloat width = self.bounds.size.width;
     return CGRectMake((width - 260.0f) / 2.0f, 2.0f, 260.0f, 52.0f);
 }
 
@@ -260,7 +266,11 @@ typedef enum {
     if (_pillView == nil || _pillView.hidden) {
         return NO;
     }
-    return CGRectContainsPoint(_pillView.frame, point);
+    CGRect pillFrame = _pillView.frame;
+    return point.x >= pillFrame.origin.x &&
+           point.x < pillFrame.origin.x + pillFrame.size.width &&
+           point.y >= pillFrame.origin.y &&
+           point.y < pillFrame.origin.y + pillFrame.size.height;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
