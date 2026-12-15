@@ -7,3 +7,6 @@ Maintainer: pamplemouche
 Author: pamplemouche
 Section: Tweaks
 Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
+Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
+SileoDepiction: https://pamplemouche.github.io/DynamicIsland4S/sileo-depiction.json
+Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png

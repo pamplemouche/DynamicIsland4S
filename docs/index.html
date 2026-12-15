@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DynamicIsland4S — Source Cydia</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 16px 48px;
+    font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    background: #0b0b10; color: #f2f2f7; text-align: center;
+  }
+  .pill {
+    width: 260px; max-width: 90vw; height: 52px; margin: 24px auto 8px;
+    background: #000; border: 1px solid rgba(255,255,255,.14);
+    border-radius: 26px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 18px;
+    box-shadow: 0 12px 32px rgba(0,0,0,.55);
+    font-size: 15px;
+  }
+  .pill .dot {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: #1c1c22; display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  h1 { font-size: 30px; margin: 18px 0 6px; }
+  .sub { color: #a7a7b3; margin: 0 auto 26px; max-width: 520px; line-height: 1.45; }
+  .btn {
+    display: block; width: 320px; max-width: 92vw; margin: 10px auto;
+    padding: 14px 18px; border-radius: 14px; text-decoration: none;
+    font-weight: 600; font-size: 16px;
+  }
+  .cydia { background: #f2f2f7; color: #111; }
+  .sileo { background: #2b6cb0; color: #fff; }
+  .zebra { background: #23232b; color: #f2f2f7; border: 1px solid rgba(255,255,255,.14); }
+  .source {
+    margin: 26px auto 0; width: 520px; max-width: 94vw;
+    background: #15151c; border: 1px solid rgba(255,255,255,.10);
+    border-radius: 14px; padding: 14px 16px; word-break: break-all;
+    font-family: Menlo, Consolas, monospace; font-size: 14px; color: #d7d7e0;
+  }
+  .meta { color: #8e8e99; font-size: 14px; margin-top: 22px; line-height: 1.6; }
+  .meta a { color: #9ecbff; }
+</style>
+</head>
+<body>
+  <div class="pill"><span>&#9889; 87&nbsp;%</span><span class="dot">&#9654;</span></div>
+  <h1>DynamicIsland4S</h1>
+  <p class="sub">Une Dynamic Island pour iPhone&nbsp;4S sous iOS&nbsp;6.1.3 et 7.1.2
+  (armv7, 320&times;480) : batterie au branchement, titre en cours et
+  play/pause pendant la lecture audio, tap pour étendre ou replier.</p>
+
+  <a class="btn cydia" href="cydia://url/https://cydia.saurik.com/api/share#?source=https://pamplemouche.github.io/DynamicIsland4S/">Ajouter à Cydia</a>
+  <a class="btn sileo" href="sileo://source/https://pamplemouche.github.io/DynamicIsland4S/">Ajouter à Sileo</a>
+  <a class="btn zebra" href="zbra://sources/add/https://pamplemouche.github.io/DynamicIsland4S/">Ajouter à Zebra</a>
+
+  <div class="source">https://pamplemouche.github.io/DynamicIsland4S/</div>
+
+  <p class="meta">
+    Paquet <b>com.pamplemouche.dynamicisland4s</b> 1.0.0 — architecture iphoneos-arm (armv7)<br>
+    Dépend de MobileSubstrate, firmware &ge; 6.0 et &lt; 8.0<br>
+    Code source : <a href="https://github.com/pamplemouche/DynamicIsland4S">github.com/pamplemouche/DynamicIsland4S</a>
+  </p>
+</body>
+</html>

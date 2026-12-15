@@ -47,7 +47,21 @@ de Theos, de la toolchain iOS Linux et du SDK iPhoneOS 7.1, `make package`,
 vérification du paquet (contenu + architecture armv7), puis publication du
 `.deb` en artifact.
 
-## Installation
+## Source Cydia
+
+Le dépôt est aussi une source Cydia/Sileo/Zebra, hébergée sur GitHub Pages :
+
+```
+https://pamplemouche.github.io/DynamicIsland4S/
+```
+
+Ajoute cette URL dans ton gestionnaire de paquets (ou ouvre la page, elle
+propose les boutons « Ajouter à Cydia / Sileo / Zebra »), puis installe
+**DynamicIsland4S**. Le workflow GitHub Actions régénère le repo APT
+(`docs/Packages`, `docs/Release`, `docs/debs/`) à chaque build et le commite
+sur `main`, d'où GitHub Pages le sert.
+
+## Installation manuelle
 
 Sur l'appareil jailbreaké, avec MobileSubstrate installé :
 
