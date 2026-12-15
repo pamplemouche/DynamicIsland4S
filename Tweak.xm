@@ -16,12 +16,21 @@
  * it) to pull the island back out; swipe up on the pill to tuck it away.
  * Battery and media events pop it out briefly, then it retracts again.
  *
- * Cylinder compatibility: this tweak hooks only SpringBoard's launch,
- * lives in its own window above the status bar, and never touches the
- * icon list. Its pan gesture only begins for vertical movement, so
- * horizontal home-screen page swipes (the ones Cylinder animates) are
- * never intercepted.
+ * Home-screen layout: when the island is out, the icon grid's top inset
+ * grows by the island's overlap (SBRootIconListView -topIconInset), so
+ * the first row of apps slides down instead of hiding under the pill;
+ * retracting into the bubble restores the stock layout.
+ *
+ * Cylinder compatibility: Cylinder animates icon views during
+ * horizontal page scrolls. This tweak never transforms icon views and
+ * its pan gesture only begins for vertical movement, so page swipes are
+ * never intercepted; the top-inset hook only changes where the grid
+ * starts, which composes with Cylinder's per-icon transforms.
  */
+
+/* Extra top inset applied to the home-screen icon grid (see the
+ * SBRootIconListView hook at the bottom of this file). */
+static CGFloat diExtraTopInset = 0.0f;
 
 typedef enum {
     DIStateBubble = 0,
@@ -63,6 +72,7 @@ typedef enum {
     BOOL _hasMedia;
     BOOL _isCharging;
     BOOL _dragging;
+    CGFloat _extraTopInset;
 }
 
 @property (nonatomic, retain) UIView *pillView;
@@ -239,7 +249,7 @@ typedef enum {
 #pragma mark - Setup
 
 - (UILabel *)newLabelWithFont:(UIFont *)font alignment:(NSTextAlignment)alignment {
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     label.backgroundColor = [UIColor clearColor];
     label.textColor = [UIColor whiteColor];
     label.font = font;
@@ -281,12 +291,12 @@ typedef enum {
     [self addSubview:_pillView];
 
     /* Status dot visible on the retracted bubble. */
-    _bubbleDot = [[UIView alloc] initWithFrame:CGRectZero];
+    _bubbleDot = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     _bubbleDot.backgroundColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
     _bubbleDot.userInteractionEnabled = NO;
     [_pillView addSubview:_bubbleDot];
 
-    _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectZero];
+    _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     _batteryIconView.image = [[self class] boltImage];
     _batteryIconView.alpha = 0.0f;
     [_pillView addSubview:_batteryIconView];
@@ -532,6 +542,47 @@ typedef enum {
     _bubbleDot.backgroundColor = color;
 }
 
+/* Extra top inset the icon grid needs so apps do not slide under the
+ * island: the expanded pill reaches ~54pt, the status bar covers 20pt,
+ * so the grid moves down by the difference. The bubble overlaps nothing. */
+- (CGFloat)extraTopInsetForState:(DIState)state {
+    switch (state) {
+        case DIStateExpanded: return 36.0f;
+        case DIStateCompact:  return 6.0f;
+        case DIStateBubble:
+        default:              return 0.0f;
+    }
+}
+
+- (void)relayoutIconListsInView:(UIView *)view {
+    Class listClass = NSClassFromString(@"SBRootIconListView");
+    if (listClass != Nil && [view isKindOfClass:listClass]) {
+        if ([view respondsToSelector:@selector(layoutIconsNow)]) {
+            [view performSelector:@selector(layoutIconsNow)];
+        } else {
+            [view setNeedsLayout];
+        }
+    }
+    for (UIView *subview in [view subviews]) {
+        [self relayoutIconListsInView:subview];
+    }
+}
+
+- (void)applyIconLayoutForState:(DIState)state {
+    CGFloat extra = [self extraTopInsetForState:state];
+    if (extra == _extraTopInset) {
+        return;
+    }
+    _extraTopInset = extra;
+    diExtraTopInset = extra;
+    for (UIWindow *window in [[UIApplication sharedApplication] windows]) {
+        if (window == self) {
+            continue;
+        }
+        [self relayoutIconListsInView:window];
+    }
+}
+
 - (void)setState:(DIState)state mode:(DIMode)mode {
     _state = state;
     _mode = mode;
@@ -556,6 +607,7 @@ typedef enum {
                         options:UIViewAnimationOptionCurveEaseInOut |
                                 UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
+                         [self applyIconLayoutForState:state];
                          _pillView.frame = targetFrame;
                          _pillView.layer.cornerRadius = targetRadius;
                          [self layoutPillContent];
@@ -742,6 +794,17 @@ static DIWindow *diWindow = nil;
     }
     diWindow.windowLevel = UIWindowLevelStatusBar + 1;
     diWindow.hidden = NO;
+}
+
+%end
+
+/* Push the home-screen icon grid down while the island is out, so the
+ * first row of apps is never covered by the pill. Only the grid origin
+ * moves; icon views themselves are untouched (Cylinder-safe). */
+%hook SBRootIconListView
+
+- (float)topIconInset {
+    return %orig + (float)diExtraTopInset;
 }
 
 %end

@@ -21,11 +21,14 @@ l'iPhone 4S, pensé exclusivement pour :
   `UIWindowLevelStatusBar + 1`, affichée avec `hidden = NO` (jamais
   `makeKeyAndVisible`). Les touches en dehors de la pilule traversent la
   fenêtre via `-pointInside:withEvent:`.
-- **Layout dynamique** : toutes les tailles et positions sont recalculées
-  depuis les bounds courants de l'écran (largeur, hauteur de barre de
-  statut, orientation) au lieu d'être figées pour 320 pt ; le contenu
-  (batterie centrée, titre, bouton play/pause au bord) suit la taille
-  réelle de la pilule.
+- **Layout des apps dynamique** : quand la pilule est sortie, la grille
+  d'icônes du SpringBoard descend pour ne pas passer dessous
+  (`SBRootIconListView -topIconInset` augmenté de 36 pt en mode étendu,
+  6 pt en compact, 0 en bulle, avec relayout animé des pages) ; quand elle
+  se rétracte, les apps reprennent leur place d'origine. Les tailles de la
+  pilule sont aussi recalculées depuis les bounds courants de l'écran
+  (largeur, barre de statut, orientation) au lieu d'être figées pour
+  320 pt.
 - Le mode étendu fait **260×52 pt** (rayon 22), animé avec
   `+[UIView animateWithDuration:…]`. Il se déclenche :
   - au branchement sur secteur (`UIDeviceBatteryStateDidChangeNotification`,
@@ -89,12 +92,13 @@ s'installer hors de la plage iOS 6/7 visée.
 ## Compatibilité Cylinder
 
 Vérifiée par construction : Cylinder (effets d'animation des pages
-d'icônes, scripts Lua) accroche le défilement horizontal des pages du
-SpringBoard. DynamicIsland4S n'accroche que le lancement de SpringBoard,
-vit dans sa propre fenêtre au-dessus de la barre de statut et ne touche
-jamais à la liste d'icônes. Son geste de balayage ne démarre que pour un
-mouvement **vertical** (`gestureRecognizerShouldBegin:` rejette les
-mouvements à dominante horizontale), donc les changements de page que
-Cylinder anime ne sont jamais interceptés. Les deux tweaks peuvent être
-installés ensemble ; aucun hook, aucune vue et aucun geste n'est partagé.
+d'icônes, scripts Lua) transforme les vues d'icônes pendant le défilement
+horizontal des pages. DynamicIsland4S ne transforme jamais les vues
+d'icônes : il ne fait que déplacer l'origine de la grille
+(`topIconInset`), ce qui se compose avec les transformations par icône de
+Cylinder. Son geste de balayage ne démarre que pour un mouvement
+**vertical** (`gestureRecognizerShouldBegin:` rejette les mouvements à
+dominante horizontale), donc les changements de page que Cylinder anime
+ne sont jamais interceptés. Les deux tweaks peuvent être installés
+ensemble.
 (Reste à confirmer sur un appareil réel, comme le reste du tweak.)
