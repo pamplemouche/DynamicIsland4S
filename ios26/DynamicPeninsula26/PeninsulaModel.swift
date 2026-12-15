@@ -244,7 +244,7 @@ final class PeninsulaModel: ObservableObject {
         }
     }
 
-    func startTimer(minutes: Int) {
+    @MainActor func startTimer(minutes: Int) {
         timer.start(duration: TimeInterval(minutes * 60))
     }
 }

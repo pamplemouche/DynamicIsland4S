@@ -41,9 +41,9 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
         callObserver.setDelegate(self, queue: .main)
         // Cheap safety net for values that change without a notification.
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            self?.refresh()
+            Task { @MainActor [weak self] in self?.refresh() }
         }
-        refresh()
+        Task { @MainActor [weak self] in self?.refresh() }
     }
 
     deinit {
@@ -52,9 +52,7 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
         NotificationCenter.default.removeObserver(self)
     }
 
-    @objc func refresh() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+    @MainActor @objc func refresh() {
             let level = UIDevice.current.batteryLevel
             self.batteryPercent = level < 0 ? -1 : Int((level * 100).rounded())
             let state = UIDevice.current.batteryState
@@ -65,8 +63,7 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
             self.musicArtist = item?.artist
             self.isMusicPlaying = self.musicPlayer.playbackState == .playing
 
-            self.isScreenRecording = MainActor.assumeIsolated { UIScreen.main.isCaptured }
-        }
+            self.isScreenRecording = UIScreen.main.isCaptured
     }
 
     func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
@@ -82,7 +79,7 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
             musicPlayer.play()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.refresh()
+            Task { @MainActor [weak self] in self?.refresh() }
         }
     }
 }
