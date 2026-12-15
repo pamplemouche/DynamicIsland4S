@@ -1,0 +1,51 @@
+name: DynamicPeninsula26
+options:
+  bundleIdPrefix: com.pamplemouche
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DynamicPeninsula26:
+    type: application
+    platform: iOS
+    sources:
+      - DynamicPeninsula26
+      - Shared
+    info:
+      path: DynamicPeninsula26/Info.plist
+      properties:
+        CFBundleDisplayName: Peninsula26
+        UILaunchStoryboardName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSSupportsLiveActivities: true
+        UIBackgroundModes:
+          - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.dynamicpeninsula26
+    dependencies:
+      - target: PeninsulaWidget
+        embed: true
+  PeninsulaWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PeninsulaWidget
+      - Shared
+    info:
+      path: PeninsulaWidget/Info.plist
+      properties:
+        CFBundleDisplayName: PeninsulaWidget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.dynamicpeninsula26.widget
