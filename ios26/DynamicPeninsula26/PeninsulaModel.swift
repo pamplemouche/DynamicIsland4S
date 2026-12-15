@@ -63,6 +63,7 @@ enum PeninsulaEvent: Equatable {
 
 /// Central state: what the peninsula shows, and for how long. Events
 /// pop the pill out of the notch, then it retracts behind the hardware.
+@MainActor
 final class PeninsulaModel: ObservableObject {
     @Published var event: PeninsulaEvent = .idle
     @Published var isExpanded = false
@@ -160,47 +161,6 @@ final class PeninsulaModel: ObservableObject {
         lastMusicTitle = monitor.musicTitle
         lastRecording = monitor.isScreenRecording
         lastInCall = monitor.isInCall
-
-        bluetooth.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.reactToBluetooth() }
-            }
-            .store(in: &cancellables)
-        if showBluetooth { bluetooth.start() }
-
-        environment.onEvent = { [weak self] event in
-            guard let self, self.showEnvironment else { return }
-            self.present(event, duration: 2.5)
-        }
-
-        timer.batteryPercentProvider = { [weak self] in
-            self?.monitor.batteryPercent ?? -1
-        }
-        timer.onEvent = { [weak self] event in
-            guard let self else { return }
-            if event == .idle {
-                self.retract()
-            } else if case .timer = event {
-                self.present(event, duration: 5)
-            } else {
-                self.present(event, duration: 4)
-            }
-        }
-    }
-
-    private func reactToBluetooth() {
-        guard showBluetooth,
-              let name = bluetooth.connectedDeviceName,
-              name != lastBluetoothName else {
-            lastBluetoothName = bluetooth.connectedDeviceName
-            return
-        }
-        lastBluetoothName = name
-        let subtitle = bluetooth.batteryPercent.map { "Batterie \($0)%" } ?? "Connecté"
-        present(.custom(title: name, subtitle: subtitle,
-                        symbol: "dot.radiowaves.left.and.right"),
-                duration: autoRetractSeconds)
     }
 
     func present(_ newEvent: PeninsulaEvent, duration: TimeInterval) {

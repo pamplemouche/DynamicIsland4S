@@ -8,6 +8,7 @@ import UIKit
 /// battery, now-playing music, calls and screen recording. Silent switch,
 /// Do Not Disturb and Face ID have no public API and are intentionally
 /// absent rather than faked.
+@MainActor
 final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
     @Published var batteryPercent: Int = -1
     @Published var isCharging = false
@@ -66,9 +67,10 @@ final class SystemMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
             self.isScreenRecording = UIScreen.main.isCaptured
     }
 
-    func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
-        DispatchQueue.main.async { [weak self] in
-            self?.isInCall = !call.hasEnded
+    nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
+        let ended = call.hasEnded
+        Task { @MainActor [weak self] in
+            self?.isInCall = !ended
         }
     }
 
