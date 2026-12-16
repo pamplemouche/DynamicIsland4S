@@ -22,14 +22,14 @@ struct ContentView: View {
                         .font(.title2.bold())
                         .foregroundStyle(.white)
                     Text(geometryDescription)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .multilineTextAlignment(.center)
                     if pipWindowSize.width > 0 {
                         Text("Fenêtre PiP accordée par iOS : \(Int(pipWindowSize.width))×\(Int(pipWindowSize.height)) pt")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.55))
                     }
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.65))
-                        .multilineTextAlignment(.center)
 
                     controls
                     settings
