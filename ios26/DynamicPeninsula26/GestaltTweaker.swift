@@ -127,16 +127,54 @@ final class GestaltTweaker: ObservableObject {
         hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
     }
 
-    private func withAccess<T>(_ body: () throws -> T) rethrows -> T? {
-        let handle = WorseQuery.run(
-            target: Self.gestaltPath, group: Self.appGroup)
-        guard handle >= 0 else {
-            status = "Escape refusé (code \(handle)). " +
-                "Vérifie que l'App Group survit à la signature."
-            return nil
+    /// App Groups actually present in the signed entitlements,
+    /// read via csops. Signers may rename or re-provision the
+    /// group; the exact name does not matter for the escape.
+    private func signedAppGroups() -> [String] {
+        typealias CsopsFn = @convention(c) (
+            pid_t, UInt32, UnsafeMutableRawPointer?, Int) -> Int32
+        guard let raw = dlsym(
+            UnsafeMutableRawPointer(bitPattern: -2), "csops")
+        else { return [Self.appGroup] }
+        let csops = unsafeBitCast(raw, to: CsopsFn.self)
+        // CS_OPS_ENTITLEMENTS_BLOB = 7
+        var size = 0
+        _ = csops(getpid(), 7, nil, 0)
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        let result = buffer.withUnsafeMutableBytes {
+            csops(getpid(), 7, $0.baseAddress, $0.count)
         }
-        defer { WorseQuery.release(handle) }
-        return try body()
+        guard result == 0 else { return [Self.appGroup] }
+        // Blob: magic(4) + length(4) + XML plist.
+        let length = buffer[4..<8].reduce(0) { ($0 << 8) | Int($1) }
+        guard length > 8, length <= buffer.count,
+              let plist = try? PropertyListSerialization.propertyList(
+                from: Data(buffer[8..<length]), format: nil)
+                as? [String: Any],
+              let groups = plist[
+                "com.apple.security.application-groups"] as? [String],
+              !groups.isEmpty
+        else { return [Self.appGroup] }
+        _ = size
+        return groups
+    }
+
+    private func withAccess<T>(_ body: () throws -> T) rethrows -> T? {
+        var lastCode: Int64 = -1
+        for group in signedAppGroups() {
+            let handle = WorseQuery.run(
+                target: Self.gestaltPath, group: group)
+            if handle >= 0 {
+                defer { WorseQuery.release(handle) }
+                return try body()
+            }
+            lastCode = handle
+        }
+        status = "Escape refusé (code \(lastCode)). " +
+            "Aucun App Group valide dans la signature : " +
+            "signe avec SideStore/AltStore/Impactor/iLoader, " +
+            "ou un profil explicite avec App Groups."
+        return nil
     }
 
     private func readPlist() -> [String: Any]? {
