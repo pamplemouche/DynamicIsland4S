@@ -550,7 +550,9 @@ final class GestaltTweaker: ObservableObject {
                     (saved as NSDictionary).write(
                         to: savedCapabilitiesURL, atomically: true)
                 }
-                extra[key] = 1
+                // GestaltX writes a plain Boolean, not Int 1:
+                // plist type matters to MobileGestalt readers.
+                extra[key] = true
             } else if let original = saved[key] {
                 if (original as? String) == "__absent__" {
                     extra.removeValue(forKey: key)
@@ -567,9 +569,9 @@ final class GestaltTweaker: ObservableObject {
                   let check = readPlist(),
                   let checkExtra = check["CacheExtra"] as? [String: Any],
                   enabled
-                    ? (checkExtra[key] as? Int == 1)
-                    : (checkExtra[key] as? Int != 1 ||
-                       (saved[key] as? Int) == 1)
+                    ? (checkExtra[key] as? Bool == true)
+                    : (checkExtra[key] as? Bool != true ||
+                       (saved[key] as? Bool) == true)
             else {
                 status = "Écriture \(title) échouée. " +
                     "Restaure le backup avant de redémarrer."
