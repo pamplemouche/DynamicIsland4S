@@ -78,6 +78,10 @@ final class PiPOverlay: NSObject {
     }
 
     var onWindowSize: ((CGSize) -> Void)?
+    private var dotView: UIView?
+    private var clockLabel: UILabel?
+    private var titleLabel: UILabel?
+    private var subtitleLabel: UILabel?
     private var frameObservation: NSKeyValueObservation?
 
     func start(geometry: NotchGeometry) {
@@ -106,6 +110,7 @@ final class PiPOverlay: NSObject {
         callVC.view.backgroundColor = .black
         callVC.preferredContentSize = restingWindowSize
         callViewController = callVC
+        installCallContent(in: callVC.view)
 
         frameObservation = callVC.view.observe(\.frame, options: [.new]) { [weak self] view, _ in
             self?.onWindowSize?(view.frame.size)
@@ -163,11 +168,69 @@ final class PiPOverlay: NSObject {
     func update(event: PeninsulaEvent, expanded: Bool) {
         self.event = event
         self.expanded = expanded
+        refreshCallContent()
         targetProgress = expanded ? 1 : 0
         // Morph the window itself: small at rest, wide when expanded.
         callViewController?.preferredContentSize =
             expanded ? expandedWindowSize : restingWindowSize
         if isActive || controller != nil { startRenderLoop() }
+    }
+
+    // Content as real UIKit views inside the PiP view controller:
+    // sample-buffer frames proved unreliable for the resting state
+    // on device (black bar), views always composite.
+    private func installCallContent(in host: UIView) {
+        let dot = UIView()
+        dot.layer.cornerRadius = 7
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        let clock = UILabel()
+        clock.font = .systemFont(ofSize: 30, weight: .semibold)
+        clock.textColor = .white
+        clock.translatesAutoresizingMaskIntoConstraints = false
+        let title = UILabel()
+        title.font = .systemFont(ofSize: 24, weight: .semibold)
+        title.textColor = .white
+        title.translatesAutoresizingMaskIntoConstraints = false
+        let subtitle = UILabel()
+        subtitle.font = .systemFont(ofSize: 18)
+        subtitle.textColor = UIColor.white.withAlphaComponent(0.65)
+        subtitle.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(dot)
+        host.addSubview(clock)
+        host.addSubview(title)
+        host.addSubview(subtitle)
+        NSLayoutConstraint.activate([
+            dot.widthAnchor.constraint(equalToConstant: 14),
+            dot.heightAnchor.constraint(equalToConstant: 14),
+            dot.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: 10),
+            dot.trailingAnchor.constraint(equalTo: clock.leadingAnchor, constant: -12),
+            clock.centerXAnchor.constraint(equalTo: host.centerXAnchor, constant: 13),
+            clock.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: 10),
+            title.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 28),
+            title.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -20),
+            title.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: -2),
+            subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
+        ])
+        dotView = dot
+        clockLabel = clock
+        titleLabel = title
+        subtitleLabel = subtitle
+        refreshCallContent()
+    }
+
+    private func refreshCallContent() {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        clockLabel?.text = formatter.string(from: Date())
+        dotView?.backgroundColor = UIColor(event.accent)
+        titleLabel?.text = event.title
+        subtitleLabel?.text = event.subtitle
+        let resting = !expanded
+        clockLabel?.isHidden = !resting
+        dotView?.isHidden = !resting
+        titleLabel?.isHidden = resting
+        subtitleLabel?.isHidden = resting || event.subtitle.isEmpty
     }
 
     private static func keyWindow() -> UIWindow? {
@@ -235,6 +298,7 @@ final class PiPOverlay: NSObject {
                 if true { // heartbeat: timer seconds, resting clock
                     self.renderTimer = Timer.scheduledTimer(
                         withTimeInterval: self.expanded ? 1.0 : 5.0, repeats: true) { [weak self] _ in
+                        self?.refreshCallContent()
                         self?.renderFrame(force: true)
                     }
                 }
