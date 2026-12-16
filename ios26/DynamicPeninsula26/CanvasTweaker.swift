@@ -47,15 +47,26 @@ final class CanvasTweaker: ObservableObject {
             status = "hotd0g : connexion XPC refusée."
             return false
         }
-        _ = dict(hd_fid_grant(Self.libraryPath))
-        let grant = dict(hd_fid_grant(
-            "/private/var/mobile/Library/Preferences"))
-        guard grant["ok"] as? Bool == true else {
-            status = "hotd0g : accès Preferences refusé " +
-                "(\(grant["error"] ?? grant["detail"] ?? "?"))."
-            return false
+        // Order matters: hd_grant bootstraps the carrier
+        // bookmark hd_fid_grant / hd_photos_grant need.
+        let prefs = "/private/var/mobile/Library/Preferences"
+        var lastError: Any = "?"
+        for path in [Self.libraryPath, prefs, Self.plistPath] {
+            for grant in [dict(hd_grant(path)),
+                          dict(hd_fid_grant(path)),
+                          dict(hd_photos_grant(path))] {
+                if grant["ok"] as? Bool == true { continue }
+                lastError = grant["error"] ?? grant["detail"] ?? lastError
+            }
+            if FileManager.default.isReadableFile(atPath: Self.plistPath) {
+                return true
+            }
         }
-        return true
+        if FileManager.default.isReadableFile(atPath: Self.plistPath) {
+            return true
+        }
+        status = "hotd0g : accès Preferences refusé (\(lastError))."
+        return false
     }
 
     private func readPlist() -> [String: Any]? {
