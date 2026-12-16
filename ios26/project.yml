@@ -8,7 +8,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   DynamicPeninsula26:
@@ -40,6 +40,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.DynamicPeninsula26
+        SWIFT_OBJC_BRIDGING_HEADER: DynamicPeninsula26/Bridging-Header.h
     dependencies:
       - target: PeninsulaWidget
         embed: true

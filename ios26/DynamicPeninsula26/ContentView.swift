@@ -138,6 +138,7 @@ struct ContentView: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: 12) {
             GestaltTweakerView()
+            CanvasTweakerView()
             Text("Réglages")
                 .font(.headline)
                 .foregroundStyle(.white)

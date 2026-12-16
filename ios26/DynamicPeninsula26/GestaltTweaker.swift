@@ -114,12 +114,19 @@ final class GestaltTweaker: ObservableObject {
     // iOS 27 tools (GestaltX, mond) write it together with the
     // artwork subtype; subtype alone is the older route.
     static let capabilityKey = "YlEtTtHlNesRBMal1CqRaA"
+    // Apple Intelligence: DeviceSupportsGenerativeModelSystems
+    // flag + temporary ProductType spoof (iPhone16,2 = 15 Pro).
+    // Original ProductType is saved for exact restoration.
+    static let aiKey = "A62OafQ85EJAiiqKn4agtg"
+    static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
+    static let aiSpoofProductType = "iPhone16,2"
 
     @Published var status = "Sonde non lancée."
     @Published var currentSubtype: Int?
     @Published var probeOK = false
     @Published var hasBackup = false
     @Published var diagnostic = ""
+    @Published var aiEnabled = false
 
     private var backupURL: URL {
         let docs = FileManager.default.urls(
@@ -128,7 +135,14 @@ final class GestaltTweaker: ObservableObject {
             "Backups/MobileGestalt-original.plist")
     }
 
+    private var savedProductTypeURL: URL {
+        backupURL.deletingLastPathComponent()
+            .appendingPathComponent("ProductType-original.txt")
+    }
+
     init() {
+        aiEnabled = FileManager.default.fileExists(
+            atPath: savedProductTypeURL.path)
         hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
         let groups = signedAppGroups()
         let containers = groups.map { g in
@@ -305,6 +319,68 @@ final class GestaltTweaker: ObservableObject {
         _ = done
     }
 
+    func setAppleIntelligence(_ enabled: Bool) {
+        let done: Bool? = withAccess {
+            guard makeBackupIfNeeded() else {
+                status = "Backup impossible, écriture annulée."
+                return false
+            }
+            guard var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any]
+            else {
+                status = "Structure MobileGestalt inattendue, annulé."
+                return false
+            }
+            if enabled {
+                if let original = extra[Self.productTypeKey] as? String,
+                   !FileManager.default.fileExists(
+                       atPath: savedProductTypeURL.path) {
+                    try? original.write(
+                        to: savedProductTypeURL,
+                        atomically: true, encoding: .utf8)
+                }
+                extra[Self.aiKey] = 1
+                extra[Self.productTypeKey] = Self.aiSpoofProductType
+            } else {
+                extra.removeValue(forKey: Self.aiKey)
+                if let original = try? String(
+                    contentsOf: savedProductTypeURL, encoding: .utf8) {
+                    extra[Self.productTypeKey] =
+                        original.trimmingCharacters(
+                            in: .whitespacesAndNewlines)
+                }
+            }
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  let checkExtra = check["CacheExtra"] as? [String: Any],
+                  enabled
+                    ? (checkExtra[Self.aiKey] as? Int == 1 &&
+                       checkExtra[Self.productTypeKey] as? String ==
+                           Self.aiSpoofProductType)
+                    : (checkExtra[Self.aiKey] == nil)
+            else {
+                status = "Écriture Apple Intelligence échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            if !enabled {
+                try? FileManager.default.removeItem(
+                    at: savedProductTypeURL)
+            }
+            aiEnabled = enabled
+            status = enabled
+                ? "Apple Intelligence activée (spoof 15 Pro). " +
+                  "Redémarre l'iPhone."
+                : "Apple Intelligence désactivée, ProductType " +
+                  "restauré. Redémarre l'iPhone."
+            return true
+        }
+        _ = done
+    }
+
     func restoreBackup() {
         guard let raw = try? Data(contentsOf: backupURL) else {
             status = "Aucun backup trouvé."
@@ -367,6 +443,18 @@ struct GestaltTweakerView: View {
                     .disabled(!tweaker.probeOK)
                 }
             }
+            Toggle("Apple Intelligence / Siri AI",
+                   isOn: Binding(
+                       get: { tweaker.aiEnabled },
+                       set: { tweaker.setAppleIntelligence($0) }))
+                .disabled(!tweaker.probeOK && !tweaker.aiEnabled)
+            Text("Spoof temporaire iPhone16,2 : Face ID peut " +
+                 "casser pendant le spoof, modèles pas garantis " +
+                 "sur A15, région/langue US souvent requis. " +
+                 "Redémarrage requis, ne mets pas à jour iOS " +
+                 "(27.3 patche worse_query).")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.5))
             Button("Restaurer le backup") { tweaker.restoreBackup() }
                 .buttonStyle(.bordered)
                 .disabled(!tweaker.hasBackup)
