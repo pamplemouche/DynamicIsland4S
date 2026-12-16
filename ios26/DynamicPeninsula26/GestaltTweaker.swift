@@ -104,7 +104,7 @@ enum WorseQuery {
 
 @MainActor
 final class GestaltTweaker: ObservableObject {
-    static let appGroup = "group.com.pamplemouche.dynamicpeninsula26"
+    static let appGroup = "group.com.dev.pamplemouche.apps"
     static let gestaltPath =
         "/private/var/containers/Shared/SystemGroup/" +
         "systemgroup.com.apple.mobilegestaltcache/Library/Caches/" +
