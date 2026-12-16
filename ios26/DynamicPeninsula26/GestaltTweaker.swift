@@ -131,8 +131,14 @@ final class GestaltTweaker: ObservableObject {
     init() {
         hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
         let groups = signedAppGroups()
+        let containers = groups.map { g in
+            FileManager.default
+                .containerURL(forSecurityApplicationGroupIdentifier: g)?
+                .path ?? "conteneur nil"
+        }
         diagnostic = "Bundle: \(Bundle.main.bundleIdentifier ?? "?")\n" +
-            "Groupes signés: \(groups.joined(separator: ", "))"
+            "Groupes signés: \(groups.joined(separator: ", "))\n" +
+            "Conteneur: \(containers.joined(separator: ", "))"
     }
 
     /// App Groups actually present in the signed entitlements,
