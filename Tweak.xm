@@ -281,11 +281,13 @@ typedef enum {
     _pillView = [[UIView alloc] initWithFrame:[self frameForState:DIStateBubble]];
     _pillView.backgroundColor = [UIColor blackColor];
     _pillView.layer.cornerRadius = [self cornerRadiusForState:DIStateBubble];
-    _pillView.layer.borderWidth = 0.5f;
-    _pillView.layer.borderColor = [[UIColor colorWithWhite:1.0f alpha:0.10f] CGColor];
+    /* Visible outline: the black pill must detach from the black
+     * bezel/frame of the phone, like Apple's island edge highlight. */
+    _pillView.layer.borderWidth = 1.0f;
+    _pillView.layer.borderColor = [[UIColor colorWithWhite:1.0f alpha:0.38f] CGColor];
     _pillView.layer.shadowColor = [[UIColor blackColor] CGColor];
-    _pillView.layer.shadowOpacity = 0.28f;
-    _pillView.layer.shadowRadius = 6.0f;
+    _pillView.layer.shadowOpacity = 0.45f;
+    _pillView.layer.shadowRadius = 8.0f;
     _pillView.layer.shadowOffset = CGSizeMake(0.0f, 2.0f);
     _pillView.userInteractionEnabled = YES;
     [self addSubview:_pillView];
@@ -547,7 +549,7 @@ typedef enum {
  * so the grid moves down by the difference. The bubble overlaps nothing. */
 - (CGFloat)extraTopInsetForState:(DIState)state {
     switch (state) {
-        case DIStateExpanded: return 36.0f;
+        case DIStateExpanded: return 56.0f;
         case DIStateCompact:  return 6.0f;
         case DIStateBubble:
         default:              return 0.0f;
@@ -602,13 +604,42 @@ typedef enum {
     CGFloat mediaAlpha = showMedia ? 1.0f : 0.0f;
     CGFloat dotAlpha = (state == DIStateBubble) ? 1.0f : 0.0f;
 
-    [UIView animateWithDuration:0.38
+    /* Move the whole status bar (time included) below the pill
+     * instead of letting the pill cover it. The status bar view is
+     * private; resolve it defensively and only transform it. */
+    UIView *statusBarView = nil;
+    @try {
+        statusBarView = [[UIApplication sharedApplication]
+            valueForKey:@"statusBar"];
+    } @catch (NSException *exception) {
+        statusBarView = nil;
+    }
+    CGFloat statusShift = (state == DIStateExpanded) ? 54.0f :
+                          (state == DIStateCompact) ? 22.0f : 0.0f;
+
+    /* Apple-like spring: fast ease-out with a slight overshoot,
+     * then settle. iOS 6 has no spring API, so overshoot the frame
+     * by 4% first, then land on the exact target. */
+    CGRect overshootFrame = targetFrame;
+    if (state != DIStateBubble) {
+        CGFloat dw = targetFrame.size.width * 0.04f;
+        CGFloat dh = targetFrame.size.height * 0.06f;
+        overshootFrame = CGRectMake(targetFrame.origin.x - dw / 2.0f,
+                                    targetFrame.origin.y,
+                                    targetFrame.size.width + dw,
+                                    targetFrame.size.height + dh);
+    }
+    [UIView animateWithDuration:0.30
                           delay:0.0
-                        options:UIViewAnimationOptionCurveEaseInOut |
+                        options:UIViewAnimationOptionCurveEaseOut |
                                 UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
                          [self applyIconLayoutForState:state];
-                         _pillView.frame = targetFrame;
+                         if ([statusBarView isKindOfClass:[UIView class]]) {
+                             statusBarView.transform =
+                                 CGAffineTransformMakeTranslation(0.0f, statusShift);
+                         }
+                         _pillView.frame = overshootFrame;
                          _pillView.layer.cornerRadius = targetRadius;
                          [self layoutPillContent];
                          _bubbleDot.alpha = dotAlpha;
@@ -617,7 +648,18 @@ typedef enum {
                          _titleLabel.alpha = mediaAlpha;
                          _playPauseButton.alpha = mediaAlpha;
                      }
-                     completion:nil];
+                     completion:^(BOOL finished) {
+                         if (!finished) return;
+                         [UIView animateWithDuration:0.22
+                                               delay:0.0
+                                             options:UIViewAnimationOptionCurveEaseInOut |
+                                                     UIViewAnimationOptionBeginFromCurrentState
+                                          animations:^{
+                                              _pillView.frame = targetFrame;
+                                              [self layoutPillContent];
+                                          }
+                                          completion:nil];
+                     }];
 }
 
 #pragma mark - Battery
