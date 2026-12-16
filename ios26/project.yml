@@ -36,7 +36,7 @@ targets:
       path: DynamicPeninsula26/DynamicPeninsula26.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.pamplemouche.dynamicpeninsula26
+          - group.com.dev.pamplemouche.apps
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.dynamicpeninsula26
