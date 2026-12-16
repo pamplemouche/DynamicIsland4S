@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Dynamic Island tweaker: edits ArtworkDeviceSubType in the
 // MobileGestalt cache on-device via the worse_query sandbox
@@ -133,7 +134,7 @@ final class GestaltTweaker: ObservableObject {
     @Published var diagnostic = ""
     @Published var aiEnabled = false
 
-    private var backupURL: URL {
+    var backupURL: URL {
         let docs = FileManager.default.urls(
             for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent(
@@ -453,6 +454,33 @@ final class GestaltTweaker: ObservableObject {
         _ = done
     }
 
+    /// Import an exported backup after validating it really is
+    /// a MobileGestalt plist carrying an artwork subtype.
+    func importBackup(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let raw = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: raw, format: nil) as? [String: Any],
+              let importedSubtype = subtype(of: plist)
+        else {
+            status = "Fichier refusé : pas un MobileGestalt valide."
+            return
+        }
+        try? FileManager.default.createDirectory(
+            at: backupURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
+        guard (try? raw.write(to: backupURL)) != nil else {
+            status = "Import du backup impossible."
+            return
+        }
+        hasBackup = true
+        status = "Backup importé (subtype \(importedSubtype)). " +
+            "« Restaurer le backup » l'appliquera."
+    }
+
     func restoreBackup() {
         guard let raw = try? Data(contentsOf: backupURL) else {
             status = "Aucun backup trouvé."
@@ -476,6 +504,7 @@ final class GestaltTweaker: ObservableObject {
 struct GestaltTweakerView: View {
     @StateObject private var tweaker = GestaltTweaker()
     @State private var confirmApply = false
+    @State private var importingBackup = false
     @State private var pendingSubtype = 2736
 
     var body: some View {
@@ -535,6 +564,24 @@ struct GestaltTweakerView: View {
             Button("Restaurer le backup") { tweaker.restoreBackup() }
                 .buttonStyle(.bordered)
                 .disabled(!tweaker.hasBackup)
+            HStack {
+                if tweaker.hasBackup {
+                    ShareLink(item: tweaker.backupURL) {
+                        Label("Exporter le backup",
+                              systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button("Importer un backup") { importingBackup = true }
+                    .buttonStyle(.bordered)
+            }
+            .fileImporter(isPresented: $importingBackup,
+                          allowedContentTypes: [.propertyList, .data]) {
+                result in
+                if case .success(let url) = result {
+                    tweaker.importBackup(from: url)
+                }
+            }
             Text("Backup automatique avant écriture. " +
                  "Ne mets pas à jour iOS : l'escape est patché en 27.3.")
                 .font(.caption2)
