@@ -44,6 +44,8 @@ final class PiPOverlay: NSObject {
     private var progress: CGFloat = 0
     private var targetProgress: CGFloat = 0
     private var lastRenderedKey = ""
+    private var frameCounter: Int64 = 0
+    private var lastCanvasSize: CGSize = .zero
     private(set) var isActive = false
 
     /// Window sizes stay inside the video-like aspect range the
@@ -232,8 +234,8 @@ final class PiPOverlay: NSObject {
                 // otherwise zero frames when nothing changes.
                 if true { // heartbeat: timer seconds, resting clock
                     self.renderTimer = Timer.scheduledTimer(
-                        withTimeInterval: self.expanded ? 1.0 : 20.0, repeats: true) { [weak self] _ in
-                        self?.renderFrame()
+                        withTimeInterval: self.expanded ? 1.0 : 5.0, repeats: true) { [weak self] _ in
+                        self?.renderFrame(force: true)
                     }
                 }
             }
@@ -367,9 +369,10 @@ final class PiPOverlay: NSObject {
             formatDescriptionOut: &formatDescription)
         guard let format = formatDescription else { return }
 
+        frameCounter += 1
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 30),
-            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+            presentationTimeStamp: CMTime(value: frameCounter, timescale: 30),
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(
@@ -378,7 +381,9 @@ final class PiPOverlay: NSObject {
             sampleBufferOut: &sampleBuffer)
         if let sampleBuffer {
             let renderer = layer.sampleBufferRenderer
-            if renderer.status == .failed { renderer.flush() }
+            let sizeChanged = lastCanvasSize != CGSize(width: width, height: height)
+            lastCanvasSize = CGSize(width: width, height: height)
+            if renderer.status == .failed || sizeChanged { renderer.flush() }
             renderer.enqueue(sampleBuffer)
         }
     }
