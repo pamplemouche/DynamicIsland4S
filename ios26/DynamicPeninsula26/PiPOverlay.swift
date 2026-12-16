@@ -46,21 +46,31 @@ final class PiPOverlay: NSObject {
     private var lastRenderedKey = ""
     private(set) var isActive = false
 
-    /// Render canvas: full screen width, expanded-pill height, 2x.
-    private var canvasSize: CGSize {
-        CGSize(width: geometry.screenWidth * 2,
-               height: geometry.expandedSize.height * 2)
-    }
-
+    /// Window sizes stay inside the video-like aspect range the
+    /// system actually grants (measured on iPhone 13: a 4.5:1
+    /// request is clamped to a full-width ~110pt block that never
+    /// shrinks). Resting is a compact peninsula around the notch;
+    /// expanded is the wide bar.
     private var restingWindowSize: CGSize {
-        CGSize(width: geometry.restingSize.width + 72,
-               height: geometry.restingSize.height + 14)
+        CGSize(width: geometry.restingSize.width + 64, height: 84)
     }
 
     private var expandedWindowSize: CGSize {
-        CGSize(width: geometry.screenWidth - 16,
-               height: geometry.expandedSize.height)
+        CGSize(width: geometry.screenWidth - 16, height: 118)
     }
+
+    /// Canvas matches the requested window aspect at 3x, morphing
+    /// with progress, so no letterbox bars are added by the system.
+    private var canvasSize: CGSize {
+        let w = restingWindowSize.width +
+            (expandedWindowSize.width - restingWindowSize.width) * progress
+        let h = restingWindowSize.height +
+            (expandedWindowSize.height - restingWindowSize.height) * progress
+        return CGSize(width: w * 3, height: h * 3)
+    }
+
+    var onWindowSize: ((CGSize) -> Void)?
+    private var frameObservation: NSKeyValueObservation?
 
     func start(geometry: NotchGeometry) {
         self.geometry = geometry
@@ -88,6 +98,10 @@ final class PiPOverlay: NSObject {
         callVC.view.backgroundColor = .black
         callVC.preferredContentSize = restingWindowSize
         callViewController = callVC
+
+        frameObservation = callVC.view.observe(\.frame, options: [.new]) { [weak self] view, _ in
+            self?.onWindowSize?(view.frame.size)
+        }
 
         let contentSource = AVPictureInPictureController.ContentSource(
             activeVideoCallSourceView: source,
@@ -121,6 +135,8 @@ final class PiPOverlay: NSObject {
     }
 
     func stop() {
+        frameObservation?.invalidate()
+        frameObservation = nil
         possibleObservation?.invalidate()
         possibleObservation = nil
         controller?.stopPictureInPicture()
@@ -231,18 +247,8 @@ final class PiPOverlay: NSObject {
             cg.setFillColor(UIColor.black.cgColor)
             cg.fill(CGRect(origin: .zero, size: size))
 
-            let rest = CGSize(width: geometry.restingSize.width * 2,
-                              height: geometry.restingSize.height * 2)
-            let full = CGSize(width: geometry.expandedSize.width * 2,
-                              height: geometry.expandedSize.height * 2)
-            let width = rest.width + (full.width - rest.width) * progress
-            let height = rest.height + (full.height - rest.height) * progress
-            let topY = geometry.cutoutTopY * 2 * (1 - progress)
-            let rect = CGRect(x: (size.width - width) / 2, y: topY,
-                              width: width, height: height)
-            let radius = (geometry.cutoutCornerRadius +
-                          (geometry.expandedCornerRadius -
-                           geometry.cutoutCornerRadius) * progress) * 2
+            let rect = CGRect(origin: .zero, size: size)
+            let radius = (24 + 14 * progress) * 3
             let path = UIBezierPath(
                 roundedRect: rect,
                 byRoundingCorners: geometry.kind == .notch
@@ -251,35 +257,48 @@ final class PiPOverlay: NSObject {
                 cornerRadii: CGSize(width: radius, height: radius))
             UIColor.black.setFill()
             path.fill()
-            // Hairline so the pill reads against the black canvas.
-            UIColor.white.withAlphaComponent(0.14 * progress).setStroke()
+            UIColor.white.withAlphaComponent(0.10).setStroke()
             path.lineWidth = 2
             path.stroke()
 
-            guard progress > 0.55 else { return }
-            drawContent(in: rect, alpha: (progress - 0.55) / 0.45)
+            if progress < 0.45 {
+                drawResting(in: rect, alpha: 1 - progress / 0.45)
+            }
+            guard progress > 0.45 else { return }
+            drawContent(in: rect, alpha: (progress - 0.45) / 0.55)
         }
         enqueue(image: image, on: layer)
     }
 
+    private func drawResting(in rect: CGRect, alpha: CGFloat) {
+        // Status dot centered under the notch, so the resting
+        // window reads as a peninsula, not an empty black block.
+        let dotRadius: CGFloat = 13
+        let center = CGPoint(x: rect.midX, y: rect.height * 0.62)
+        let dot = UIBezierPath(arcCenter: center, radius: dotRadius,
+                               startAngle: 0, endAngle: .pi * 2, clockwise: true)
+        UIColor(event.accent).withAlphaComponent(alpha).setFill()
+        dot.fill()
+    }
+
     private func drawContent(in rect: CGRect, alpha: CGFloat) {
-        let symbolConfig = UIImage.SymbolConfiguration(pointSize: 34, weight: .semibold)
+        let symbolConfig = UIImage.SymbolConfiguration(pointSize: 52, weight: .semibold)
         if let symbol = UIImage(systemName: event.symbolName,
                                 withConfiguration: symbolConfig)?
             .withTintColor(UIColor(event.accent).withAlphaComponent(alpha),
                            renderingMode: .alwaysOriginal) {
-            symbol.draw(at: CGPoint(x: rect.minX + 32,
+            symbol.draw(at: CGPoint(x: rect.minX + 48,
                                     y: rect.midY - symbol.size.height / 2))
         }
         let titleAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 30, weight: .semibold),
+            .font: UIFont.systemFont(ofSize: 46, weight: .semibold),
             .foregroundColor: UIColor.white.withAlphaComponent(alpha),
         ]
         let subtitleAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 24),
+            .font: UIFont.systemFont(ofSize: 36),
             .foregroundColor: UIColor.white.withAlphaComponent(alpha * 0.65),
         ]
-        let textX = rect.minX + 96
+        let textX = rect.minX + 150
         let title = event.title as NSString
         let subtitle = event.subtitle as NSString
         let titleSize = title.size(withAttributes: titleAttributes)

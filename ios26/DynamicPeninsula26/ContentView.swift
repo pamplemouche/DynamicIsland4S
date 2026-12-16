@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var geometry = NotchGeometry.current()
     @State private var pipOn = false
     @State private var liveActivityOn = false
+    @State private var pipWindowSize: CGSize = .zero
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -21,6 +22,11 @@ struct ContentView: View {
                         .font(.title2.bold())
                         .foregroundStyle(.white)
                     Text(geometryDescription)
+                    if pipWindowSize.width > 0 {
+                        Text("Fenêtre PiP accordée par iOS : \(Int(pipWindowSize.width))×\(Int(pipWindowSize.height)) pt")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.65))
                         .multilineTextAlignment(.center)
@@ -45,6 +51,9 @@ struct ContentView: View {
         }
         .onAppear {
             geometry = NotchGeometry.current()
+            PiPOverlay.shared.onWindowSize = { size in
+                DispatchQueue.main.async { pipWindowSize = size }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
