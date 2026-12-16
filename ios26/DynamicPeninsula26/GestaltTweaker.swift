@@ -118,6 +118,8 @@ final class GestaltTweaker: ObservableObject {
     // flag + temporary ProductType spoof (iPhone16,2 = 15 Pro).
     // Original ProductType is saved for exact restoration.
     static let aiKey = "A62OafQ85EJAiiqKn4agtg"
+    // Siri AI mode preset (GestaltX, iOS 27): SiriMode = 2.
+    static let siriModeKey = "SiriMode"
     static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
     static let aiSpoofProductType = "iPhone16,2"
 
@@ -340,9 +342,11 @@ final class GestaltTweaker: ObservableObject {
                         atomically: true, encoding: .utf8)
                 }
                 extra[Self.aiKey] = 1
+                extra[Self.siriModeKey] = 2
                 extra[Self.productTypeKey] = Self.aiSpoofProductType
             } else {
                 extra.removeValue(forKey: Self.aiKey)
+                extra.removeValue(forKey: Self.siriModeKey)
                 if let original = try? String(
                     contentsOf: savedProductTypeURL, encoding: .utf8) {
                     extra[Self.productTypeKey] =
@@ -376,6 +380,50 @@ final class GestaltTweaker: ObservableObject {
                   "Redémarre l'iPhone."
                 : "Apple Intelligence désactivée, ProductType " +
                   "restauré. Redémarre l'iPhone."
+            return true
+        }
+        _ = done
+    }
+
+    /// Step 2 of the community procedure: once models are
+    /// downloaded, restore the real ProductType (repairs
+    /// Face ID) while keeping the AI flag and SiriMode.
+    func finalizeAppleIntelligence() {
+        let done: Bool? = withAccess {
+            guard makeBackupIfNeeded() else {
+                status = "Backup impossible, écriture annulée."
+                return false
+            }
+            guard var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any],
+                  let original = try? String(
+                      contentsOf: savedProductTypeURL,
+                      encoding: .utf8)
+            else {
+                status = "Modèle d'origine introuvable, annulé."
+                return false
+            }
+            let restored = original.trimmingCharacters(
+                in: .whitespacesAndNewlines)
+            extra[Self.aiKey] = 1
+            extra[Self.siriModeKey] = 2
+            extra[Self.productTypeKey] = restored
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  let checkExtra = check["CacheExtra"] as? [String: Any],
+                  checkExtra[Self.aiKey] as? Int == 1,
+                  checkExtra[Self.siriModeKey] as? Int == 2,
+                  checkExtra[Self.productTypeKey] as? String == restored
+            else {
+                status = "Finalisation AI échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            status = "Modèle \(restored) restauré, AI gardée. " +
+                "Redémarre l'iPhone, Face ID doit revenir."
             return true
         }
         _ = done
@@ -448,6 +496,11 @@ struct GestaltTweakerView: View {
                        get: { tweaker.aiEnabled },
                        set: { tweaker.setAppleIntelligence($0) }))
                 .disabled(!tweaker.probeOK && !tweaker.aiEnabled)
+            Button("Finaliser : restaurer mon modèle, garder l'AI") {
+                tweaker.finalizeAppleIntelligence()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!tweaker.aiEnabled)
             Text("Spoof temporaire iPhone16,2 : Face ID peut " +
                  "casser pendant le spoof, modèles pas garantis " +
                  "sur A15, région/langue US souvent requis. " +
