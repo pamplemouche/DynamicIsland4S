@@ -51,18 +51,21 @@ final class CanvasTweaker: ObservableObject {
         // bookmark hd_fid_grant / hd_photos_grant need.
         let prefs = "/private/var/mobile/Library/Preferences"
         var lastError: Any = "?"
-        for path in [Self.libraryPath, prefs, Self.plistPath] {
+        var anyOK = false
+        for path in [prefs, Self.libraryPath] {
             for grant in [dict(hd_grant(path)),
                           dict(hd_fid_grant(path)),
                           dict(hd_photos_grant(path))] {
-                if grant["ok"] as? Bool == true { continue }
-                lastError = grant["error"] ?? grant["detail"] ?? lastError
-            }
-            if FileManager.default.isReadableFile(atPath: Self.plistPath) {
-                return true
+                if grant["ok"] as? Bool == true { anyOK = true }
+                else {
+                    lastError = grant["error"] ??
+                        grant["detail"] ?? lastError
+                }
             }
         }
-        if FileManager.default.isReadableFile(atPath: Self.plistPath) {
+        // Plist may not exist yet (system default canvas), so
+        // success is a granted route or a writable directory.
+        if anyOK || FileManager.default.isWritableFile(atPath: prefs) {
             return true
         }
         status = "hotd0g : accès Preferences refusé (\(lastError))."
@@ -81,8 +84,9 @@ final class CanvasTweaker: ObservableObject {
     func probe() {
         guard grantAccess() else { return }
         guard let plist = readPlist() else {
-            status = "Plist graphics illisible ou absent."
-            currentCanvas = nil
+            status = "Accès hotd0g OK, plist absent : " +
+                "canvas par défaut du système."
+            currentCanvas = "défaut système"
             return
         }
         let w = plist["canvas_width"] as? Int
@@ -92,9 +96,13 @@ final class CanvasTweaker: ObservableObject {
     }
 
     private func makeBackups() -> Bool {
-        guard let raw = try? Data(
-            contentsOf: URL(fileURLWithPath: Self.plistPath))
-        else { return false }
+        // Absent plist = system default; back up an empty dict
+        // so restore returns to default geometry.
+        let raw = (try? Data(
+            contentsOf: URL(fileURLWithPath: Self.plistPath))) ??
+            (try? PropertyListSerialization.data(
+                fromPropertyList: [String: Any](),
+                format: .binary, options: 0)) ?? Data()
         if !hasBackup {
             try? FileManager.default.createDirectory(
                 at: backupURL.deletingLastPathComponent(),
