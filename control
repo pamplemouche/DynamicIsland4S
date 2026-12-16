@@ -1,6 +1,6 @@
 Package: com.pamplemouche.dynamicisland4s
 Name: DynamicIsland4S
-Version: 1.1.0
+Version: 1.2.0
 Architecture: iphoneos-arm
 Description: Dynamic Island pour iPhone 4S sous iOS 6.1.3 et 7.1.2 (armv7, 320x480).
 Maintainer: pamplemouche
