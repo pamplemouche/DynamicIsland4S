@@ -187,8 +187,11 @@ struct CanvasTweakerView: View {
             Button("Restaurer le canvas d'origine") { canvas.restore() }
                 .buttonStyle(.bordered)
                 .disabled(!canvas.hasBackup)
-            Text("Appariement conseillé : subtype 14 Pro (2556) + " +
-                 "canvas 1179×2556. Backup avant écriture, " +
+            Text("Style VisibleIsland (référence commu, iPhone 13) : " +
+                 "fenêtre île à y=24 pt, bannières à y=40 pt, soit " +
+                 "l'île juste sous l'encoche. Appariement conseillé " +
+                 "pour approcher ça sans jailbreak : subtype 14 Pro " +
+                 "(2556) + canvas 1179×2556. Backup avant écriture, " +
                  "redémarrage requis. Ne mets pas à jour iOS.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
