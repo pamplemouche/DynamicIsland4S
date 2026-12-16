@@ -1,0 +1,300 @@
+import Foundation
+import SwiftUI
+
+// Dynamic Island tweaker: edits ArtworkDeviceSubType in the
+// MobileGestalt cache on-device via the worse_query sandbox
+// escape (Taj C / forcequitOS, GPL-3.0; technique adapted from
+// the public description and WorstGestalt's Swift port).
+// SPDX-License-Identifier: GPL-3.0-or-later for this file.
+//
+// Safety rules: probe is read-only; every write is preceded by
+// a raw-bytes backup in Documents/Backups; writes are in place
+// (open/ftruncate/write/fsync) and verified by re-reading.
+
+enum WorseQuery {
+    private typealias CreateFn = @convention(c) () -> UnsafeMutableRawPointer?
+    private typealias U64Fn = @convention(c) (UnsafeMutableRawPointer?, UInt64) -> Void
+    private typealias ObjFn = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
+    private typealias GetSingleFn = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    private typealias FreeFn = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private typealias CopyTokenFn = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutablePointer<CChar>?
+    private typealias ConsumeFn = @convention(c) (UnsafePointer<CChar>?) -> Int64
+    private typealias ReleaseFn = @convention(c) (Int64) -> Void
+    private typealias XPCStringFn = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutableRawPointer?
+
+    private static var rtldDefault: UnsafeMutableRawPointer? {
+        UnsafeMutableRawPointer(bitPattern: -2)
+    }
+
+    private static func cleanSymlink(_ group: String) {
+        guard let root = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { return }
+        let caches = root.appendingPathComponent("Library/Caches")
+        try? FileManager.default.removeItem(at: caches)
+        try? FileManager.default.createDirectory(
+            at: caches, withIntermediateDirectories: false)
+    }
+
+    /// Returns sandbox extension handle >= 0, or negative error:
+    /// -255 target missing, -1 app group inaccessible,
+    /// -2 symbols unresolved, -3 query creation failed,
+    /// -4 symlink failed, -5 query rejected, -6 no token.
+    static func run(target: String, group: String) -> Int64 {
+        var st = stat()
+        if lstat(target, &st) != 0 { return -255 }
+        guard let root = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: group)
+        else { return -1 }
+        let caches = root.appendingPathComponent("Library/Caches").path
+        guard let mgr = dlopen(
+            "/usr/lib/system/libsystem_containermanager.dylib",
+            RTLD_NOW | RTLD_LOCAL) else { return -2 }
+        defer { dlclose(mgr) }
+        func fn<T>(_ name: String, _ type: T.Type) -> T? {
+            dlsym(mgr, name).map { unsafeBitCast($0, to: type) }
+        }
+        guard let queryCreate = fn("container_query_create", CreateFn.self),
+              let setClass = fn("container_query_set_class", U64Fn.self),
+              let setGroups = fn("container_query_set_group_identifiers", ObjFn.self),
+              let setFlags = fn("container_query_operation_set_flags", U64Fn.self)
+                ?? fn("container_query_set_flags", U64Fn.self),
+              let setPart = fn("container_query_operation_set_part", U64Fn.self)
+                ?? fn("container_query_set_part", U64Fn.self),
+              let getSingle = fn("container_query_get_single_result", GetSingleFn.self),
+              let queryFree = fn("container_query_free", FreeFn.self),
+              let copyToken = fn("container_copy_sandbox_token", CopyTokenFn.self),
+              let consume = dlsym(rtldDefault, "sandbox_extension_consume")
+                .map({ unsafeBitCast($0, to: ConsumeFn.self) })
+        else { return -2 }
+        guard let query = queryCreate() else { return -3 }
+        defer { queryFree(query) }
+        setClass(query, 7)
+        let identifier = dlsym(rtldDefault, "xpc_string_create")
+            .map { unsafeBitCast($0, to: XPCStringFn.self) }?(group)
+        setGroups(query, identifier)
+        setPart(query, 3)
+        setFlags(query, 0x0000008000000000)
+        let files = FileManager.default
+        try? files.removeItem(atPath: caches)
+        guard (try? files.createSymbolicLink(
+            atPath: caches, withDestinationPath: target)) != nil
+        else { return -4 }
+        guard let result = getSingle(query) else {
+            cleanSymlink(group)
+            return -5
+        }
+        guard let token = copyToken(result) else {
+            cleanSymlink(group)
+            return -6
+        }
+        let handle = consume(token)
+        free(token)
+        cleanSymlink(group)
+        return handle
+    }
+
+    static func release(_ handle: Int64) {
+        guard handle >= 0,
+              let raw = dlsym(rtldDefault, "sandbox_extension_release")
+        else { return }
+        unsafeBitCast(raw, to: ReleaseFn.self)(handle)
+    }
+}
+
+@MainActor
+final class GestaltTweaker: ObservableObject {
+    static let appGroup = "group.com.pamplemouche.dynamicpeninsula26"
+    static let gestaltPath =
+        "/private/var/containers/Shared/SystemGroup/" +
+        "systemgroup.com.apple.mobilegestaltcache/Library/Caches/" +
+        "com.apple.MobileGestalt.plist"
+    static let artworkKey = "oPeik/9e8lQWMszEjbPzng"
+
+    @Published var status = "Sonde non lancée."
+    @Published var currentSubtype: Int?
+    @Published var probeOK = false
+    @Published var hasBackup = false
+
+    private var backupURL: URL {
+        let docs = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent(
+            "Backups/MobileGestalt-original.plist")
+    }
+
+    init() {
+        hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
+    }
+
+    private func withAccess<T>(_ body: () throws -> T) rethrows -> T? {
+        let handle = WorseQuery.run(
+            target: Self.gestaltPath, group: Self.appGroup)
+        guard handle >= 0 else {
+            status = "Escape refusé (code \(handle)). " +
+                "Vérifie que l'App Group survit à la signature."
+            return nil
+        }
+        defer { WorseQuery.release(handle) }
+        return try body()
+    }
+
+    private func readPlist() -> [String: Any]? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: Self.gestaltPath)),
+              let plist = try? PropertyListSerialization.propertyList(
+                from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return plist
+    }
+
+    private func subtype(of plist: [String: Any]) -> Int? {
+        let extra = plist["CacheExtra"] as? [String: Any]
+        let artwork = extra?[Self.artworkKey] as? [String: Any]
+        return artwork?["ArtworkDeviceSubType"] as? Int
+    }
+
+    /// Read-only probe: escape + read + report current subtype.
+    func probe() {
+        let result: Int?? = withAccess {
+            guard let plist = readPlist() else { return nil }
+            return subtype(of: plist)
+        }
+        if let outer = result {
+            probeOK = true
+            currentSubtype = outer ?? nil
+            status = "Sonde verte : MobileGestalt lu. " +
+                "Subtype actuel : \(currentSubtype.map(String.init) ?? "absent")."
+        }
+    }
+
+    private func writeInPlace(_ data: Data) -> Bool {
+        let fd = open(Self.gestaltPath, O_WRONLY)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard ftruncate(fd, 0) == 0 else { return false }
+        let written = data.withUnsafeBytes { buffer in
+            write(fd, buffer.baseAddress, data.count)
+        }
+        guard written == data.count else { return false }
+        return fsync(fd) == 0
+    }
+
+    private func makeBackupIfNeeded() -> Bool {
+        if hasBackup { return true }
+        guard let raw = try? Data(
+            contentsOf: URL(fileURLWithPath: Self.gestaltPath))
+        else { return false }
+        try? FileManager.default.createDirectory(
+            at: backupURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
+        guard (try? raw.write(to: backupURL)) != nil else { return false }
+        hasBackup = true
+        return true
+    }
+
+    /// Apply a Dynamic Island subtype preset (2736 = iPhone Air
+    /// layout, island lowered under the notch; 2556 = 14 Pro).
+    func apply(subtype value: Int) {
+        let done: Bool? = withAccess {
+            guard makeBackupIfNeeded() else {
+                status = "Backup impossible, écriture annulée."
+                return false
+            }
+            guard var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any],
+                  var artwork = extra[Self.artworkKey] as? [String: Any]
+            else {
+                status = "Structure MobileGestalt inattendue, annulé."
+                return false
+            }
+            artwork["ArtworkDeviceSubType"] = value
+            extra[Self.artworkKey] = artwork
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  subtype(of: check) == value
+            else {
+                status = "Écriture ou vérification échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            currentSubtype = value
+            status = "Subtype \(value) écrit et vérifié. " +
+                "Redémarre l'iPhone pour appliquer."
+            return true
+        }
+        _ = done
+    }
+
+    func restoreBackup() {
+        guard let raw = try? Data(contentsOf: backupURL) else {
+            status = "Aucun backup trouvé."
+            return
+        }
+        let done: Bool? = withAccess {
+            guard writeInPlace(raw),
+                  let check = readPlist()
+            else {
+                status = "Restauration échouée."
+                return false
+            }
+            currentSubtype = subtype(of: check)
+            status = "Backup restauré. Redémarre l'iPhone."
+            return true
+        }
+        _ = done
+    }
+}
+
+struct GestaltTweakerView: View {
+    @StateObject private var tweaker = GestaltTweaker()
+    @State private var confirmApply = false
+    @State private var pendingSubtype = 2736
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Tweaker Dynamic Island")
+                .font(.headline)
+            Text(tweaker.status)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
+            HStack {
+                Button("Sonde (lecture seule)") { tweaker.probe() }
+                    .buttonStyle(.bordered)
+                Button("Preset Air (2736)") {
+                    pendingSubtype = 2736
+                    confirmApply = true
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!tweaker.probeOK)
+            }
+            HStack {
+                Button("Preset 14 Pro (2556)") {
+                    pendingSubtype = 2556
+                    confirmApply = true
+                }
+                .buttonStyle(.bordered)
+                .disabled(!tweaker.probeOK)
+                Button("Restaurer le backup") { tweaker.restoreBackup() }
+                    .buttonStyle(.bordered)
+                    .disabled(!tweaker.hasBackup)
+            }
+            Text("Backup automatique avant écriture. " +
+                 "Ne mets pas à jour iOS : l'escape est patché en 27.3.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .alert("Écrire le subtype \(pendingSubtype) ?",
+               isPresented: $confirmApply) {
+            Button("Annuler", role: .cancel) {}
+            Button("Écrire", role: .destructive) {
+                tweaker.apply(subtype: pendingSubtype)
+            }
+        } message: {
+            Text("Le MobileGestalt original est sauvegardé avant. " +
+                 "Redémarrage requis après écriture.")
+        }
+    }
+}
