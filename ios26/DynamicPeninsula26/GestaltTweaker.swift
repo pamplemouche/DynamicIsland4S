@@ -350,17 +350,26 @@ struct GestaltTweakerView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!tweaker.probeOK)
             }
-            HStack {
-                Button("Preset 14 Pro (2556)") {
-                    pendingSubtype = 2556
-                    confirmApply = true
-                }
-                .buttonStyle(.bordered)
-                .disabled(!tweaker.probeOK)
-                Button("Restaurer le backup") { tweaker.restoreBackup() }
+            Text("Forme et emplacement de l'île, par modèle :")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
+            LazyVGrid(columns: [GridItem(.flexible()),
+                                GridItem(.flexible())], spacing: 8) {
+                ForEach([(2556, "14 Pro"), (2796, "14 Pro Max"),
+                         (2976, "15 Pro Max"), (2622, "16 Pro"),
+                         (2868, "16 Pro Max"), (2736, "Air")],
+                        id: \.0) { preset in
+                    Button("\(preset.1) (\(preset.0))") {
+                        pendingSubtype = preset.0
+                        confirmApply = true
+                    }
                     .buttonStyle(.bordered)
-                    .disabled(!tweaker.hasBackup)
+                    .disabled(!tweaker.probeOK)
+                }
             }
+            Button("Restaurer le backup") { tweaker.restoreBackup() }
+                .buttonStyle(.bordered)
+                .disabled(!tweaker.hasBackup)
             Text("Backup automatique avant écriture. " +
                  "Ne mets pas à jour iOS : l'escape est patché en 27.3.")
                 .font(.caption2)
