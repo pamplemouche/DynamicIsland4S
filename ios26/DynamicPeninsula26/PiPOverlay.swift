@@ -64,7 +64,7 @@ final class PiPOverlay: NSObject {
     }
 
     private var expandedWindowSize: CGSize {
-        CGSize(width: geometry.screenWidth - 16, height: 118)
+        CGSize(width: geometry.screenWidth - 16, height: 92)
     }
 
     /// Canvas matches the requested window aspect at 3x, morphing
@@ -82,6 +82,8 @@ final class PiPOverlay: NSObject {
     private var clockLabel: UILabel?
     private var titleLabel: UILabel?
     private var subtitleLabel: UILabel?
+    private var iconView: UIImageView?
+    private var iconCircle: UIView?
     private var frameObservation: NSKeyValueObservation?
 
     func start(geometry: NotchGeometry) {
@@ -195,6 +197,14 @@ final class PiPOverlay: NSObject {
         subtitle.font = .systemFont(ofSize: 18)
         subtitle.textColor = UIColor.white.withAlphaComponent(0.65)
         subtitle.translatesAutoresizingMaskIntoConstraints = false
+        let circle = UIView()
+        circle.layer.cornerRadius = 22
+        circle.translatesAutoresizingMaskIntoConstraints = false
+        let icon = UIImageView()
+        icon.contentMode = .scaleAspectFit
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(circle)
+        host.addSubview(icon)
         host.addSubview(dot)
         host.addSubview(clock)
         host.addSubview(title)
@@ -206,12 +216,22 @@ final class PiPOverlay: NSObject {
             dot.trailingAnchor.constraint(equalTo: clock.leadingAnchor, constant: -12),
             clock.centerXAnchor.constraint(equalTo: host.centerXAnchor, constant: 13),
             clock.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: 10),
-            title.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 28),
+            title.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 80),
             title.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -20),
             title.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: -2),
+            circle.widthAnchor.constraint(equalToConstant: 44),
+            circle.heightAnchor.constraint(equalToConstant: 44),
+            circle.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 20),
+            circle.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 22),
+            icon.heightAnchor.constraint(equalToConstant: 22),
+            icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
             subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
         ])
+        iconView = icon
+        iconCircle = circle
         dotView = dot
         clockLabel = clock
         titleLabel = title
@@ -231,6 +251,11 @@ final class PiPOverlay: NSObject {
         dotView?.isHidden = !resting
         titleLabel?.isHidden = resting
         subtitleLabel?.isHidden = resting || event.subtitle.isEmpty
+        iconView?.isHidden = resting
+        iconCircle?.isHidden = resting
+        iconCircle?.backgroundColor = UIColor(event.accent).withAlphaComponent(0.18)
+        iconView?.image = UIImage(systemName: event.symbolName)
+        iconView?.tintColor = UIColor(event.accent)
     }
 
     private static func keyWindow() -> UIWindow? {
