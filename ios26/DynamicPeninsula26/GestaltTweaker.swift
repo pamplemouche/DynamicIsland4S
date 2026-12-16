@@ -120,6 +120,9 @@ final class GestaltTweaker: ObservableObject {
     static let aiKey = "A62OafQ85EJAiiqKn4agtg"
     // Siri AI mode preset (GestaltX, iOS 27): SiriMode = 2.
     static let siriModeKey = "SiriMode"
+    // RegionCode: Siri AI is DMA-blocked in the EU; GestaltX
+    // sets RegionCode to LL (US) to attempt activation.
+    static let regionCodeKey = "h63QSdBCiT/z0WU6rdQv6Q"
     static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
     static let aiSpoofProductType = "iPhone16,2"
 
@@ -140,6 +143,11 @@ final class GestaltTweaker: ObservableObject {
     private var savedProductTypeURL: URL {
         backupURL.deletingLastPathComponent()
             .appendingPathComponent("ProductType-original.txt")
+    }
+
+    private var savedRegionCodeURL: URL {
+        backupURL.deletingLastPathComponent()
+            .appendingPathComponent("RegionCode-original.txt")
     }
 
     init() {
@@ -341,12 +349,26 @@ final class GestaltTweaker: ObservableObject {
                         to: savedProductTypeURL,
                         atomically: true, encoding: .utf8)
                 }
+                if let region = extra[Self.regionCodeKey] as? String,
+                   !FileManager.default.fileExists(
+                       atPath: savedRegionCodeURL.path) {
+                    try? region.write(
+                        to: savedRegionCodeURL,
+                        atomically: true, encoding: .utf8)
+                }
                 extra[Self.aiKey] = 1
                 extra[Self.siriModeKey] = 2
+                extra[Self.regionCodeKey] = "LL"
                 extra[Self.productTypeKey] = Self.aiSpoofProductType
             } else {
                 extra.removeValue(forKey: Self.aiKey)
                 extra.removeValue(forKey: Self.siriModeKey)
+                if let region = try? String(
+                    contentsOf: savedRegionCodeURL, encoding: .utf8) {
+                    extra[Self.regionCodeKey] =
+                        region.trimmingCharacters(
+                            in: .whitespacesAndNewlines)
+                }
                 if let original = try? String(
                     contentsOf: savedProductTypeURL, encoding: .utf8) {
                     extra[Self.productTypeKey] =
@@ -373,6 +395,8 @@ final class GestaltTweaker: ObservableObject {
             if !enabled {
                 try? FileManager.default.removeItem(
                     at: savedProductTypeURL)
+                try? FileManager.default.removeItem(
+                    at: savedRegionCodeURL)
             }
             aiEnabled = enabled
             status = enabled
