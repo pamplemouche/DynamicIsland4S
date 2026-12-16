@@ -133,6 +133,7 @@ final class GestaltTweaker: ObservableObject {
     @Published var hasBackup = false
     @Published var diagnostic = ""
     @Published var aiEnabled = false
+    @Published var siriAIEnabled = false
 
     var backupURL: URL {
         let docs = FileManager.default.urls(
@@ -410,6 +411,67 @@ final class GestaltTweaker: ObservableObject {
         _ = done
     }
 
+    /// Siri AI only: SiriMode + RegionCode LL, no model
+    /// spoof (models already downloaded, Face ID untouched).
+    func setSiriAI(_ enabled: Bool) {
+        let done: Bool? = withAccess {
+            guard makeBackupIfNeeded() else {
+                status = "Backup impossible, écriture annulée."
+                return false
+            }
+            guard var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any]
+            else {
+                status = "Structure MobileGestalt inattendue, annulé."
+                return false
+            }
+            if enabled {
+                if let region = extra[Self.regionCodeKey] as? String,
+                   region != "LL",
+                   !FileManager.default.fileExists(
+                       atPath: savedRegionCodeURL.path) {
+                    try? region.write(
+                        to: savedRegionCodeURL,
+                        atomically: true, encoding: .utf8)
+                }
+                extra[Self.aiKey] = 1
+                extra[Self.siriModeKey] = 2
+                extra[Self.regionCodeKey] = "LL"
+            } else {
+                extra.removeValue(forKey: Self.siriModeKey)
+                if let region = try? String(
+                    contentsOf: savedRegionCodeURL, encoding: .utf8) {
+                    extra[Self.regionCodeKey] =
+                        region.trimmingCharacters(
+                            in: .whitespacesAndNewlines)
+                }
+            }
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  let checkExtra = check["CacheExtra"] as? [String: Any],
+                  enabled
+                    ? (checkExtra[Self.siriModeKey] as? Int == 2 &&
+                       checkExtra[Self.regionCodeKey] as? String == "LL")
+                    : (checkExtra[Self.siriModeKey] == nil)
+            else {
+                status = "Écriture Siri AI échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            siriAIEnabled = enabled
+            status = enabled
+                ? "Siri AI activé (SiriMode 2, région LL). " +
+                  "Redémarre l'iPhone."
+                : "Siri AI désactivé, région restaurée. " +
+                  "Redémarre l'iPhone."
+            return true
+        }
+        _ = done
+    }
+
     /// Step 2 of the community procedure: once models are
     /// downloaded, restore the real ProductType (repairs
     /// Face ID) while keeping the AI flag and SiriMode.
@@ -549,6 +611,11 @@ struct GestaltTweakerView: View {
                        get: { tweaker.aiEnabled },
                        set: { tweaker.setAppleIntelligence($0) }))
                 .disabled(!tweaker.probeOK && !tweaker.aiEnabled)
+            Toggle("Siri AI (région LL, sans spoof modèle)",
+                   isOn: Binding(
+                       get: { tweaker.siriAIEnabled },
+                       set: { tweaker.setSiriAI($0) }))
+                .disabled(!tweaker.probeOK && !tweaker.siriAIEnabled)
             Button("Finaliser : restaurer mon modèle, garder l'AI") {
                 tweaker.finalizeAppleIntelligence()
             }
