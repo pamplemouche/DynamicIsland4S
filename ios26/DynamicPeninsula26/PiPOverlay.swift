@@ -51,8 +51,14 @@ final class PiPOverlay: NSObject {
     /// request is clamped to a full-width ~110pt block that never
     /// shrinks). Resting is a compact peninsula around the notch;
     /// expanded is the wide bar.
+    // Measured on iPhone 13: only the large PiP tier docks
+    // top-center under the notch; smaller tiers dock to corners
+    // and preferredContentSize does not morph an active window.
+    // So the window stays large and top-docked permanently, and
+    // the resting state is drawn as a useful mini-peninsula
+    // inside the bar instead of an empty black block.
     private var restingWindowSize: CGSize {
-        CGSize(width: geometry.restingSize.width + 64, height: 84)
+        expandedWindowSize
     }
 
     private var expandedWindowSize: CGSize {
@@ -224,9 +230,9 @@ final class PiPOverlay: NSObject {
                 timer.invalidate()
                 // Heartbeat only while a timer event is on screen;
                 // otherwise zero frames when nothing changes.
-                if case .timer = self.event, self.expanded {
+                if true { // heartbeat: timer seconds, resting clock
                     self.renderTimer = Timer.scheduledTimer(
-                        withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                        withTimeInterval: self.expanded ? 1.0 : 20.0, repeats: true) { [weak self] _ in
                         self?.renderFrame()
                     }
                 }
@@ -236,7 +242,7 @@ final class PiPOverlay: NSObject {
 
     private func renderFrame(force: Bool = false) {
         guard let layer = sourceView?.displayLayer else { return }
-        let key = "\(event.title)|\(event.subtitle)|\(progress)"
+        let key = "\(event.title)|\(event.subtitle)|\(progress)|\(Int(Date().timeIntervalSince1970 / 60))"
         if !force, key == lastRenderedKey { return }
         lastRenderedKey = key
 
@@ -271,14 +277,29 @@ final class PiPOverlay: NSObject {
     }
 
     private func drawResting(in rect: CGRect, alpha: CGFloat) {
-        // Status dot centered under the notch, so the resting
-        // window reads as a peninsula, not an empty black block.
+        // Mini-peninsula: status dot + clock, centered under the
+        // notch. The bar is permanent, so it must earn its place.
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let clock = formatter.string(from: Date()) as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 44, weight: .semibold),
+            .foregroundColor: UIColor.white.withAlphaComponent(alpha),
+        ]
+        let clockSize = clock.size(withAttributes: attributes)
         let dotRadius: CGFloat = 13
-        let center = CGPoint(x: rect.midX, y: rect.height * 0.62)
-        let dot = UIBezierPath(arcCenter: center, radius: dotRadius,
-                               startAngle: 0, endAngle: .pi * 2, clockwise: true)
+        let totalWidth = dotRadius * 2 + 24 + clockSize.width
+        let startX = rect.midX - totalWidth / 2
+        let centerY = rect.height * 0.58
+        let dot = UIBezierPath(
+            arcCenter: CGPoint(x: startX + dotRadius, y: centerY),
+            radius: dotRadius, startAngle: 0, endAngle: .pi * 2,
+            clockwise: true)
         UIColor(event.accent).withAlphaComponent(alpha).setFill()
         dot.fill()
+        clock.draw(at: CGPoint(x: startX + dotRadius * 2 + 24,
+                               y: centerY - clockSize.height / 2),
+                   withAttributes: attributes)
     }
 
     private func drawContent(in rect: CGRect, alpha: CGFloat) {
