@@ -110,6 +110,10 @@ final class GestaltTweaker: ObservableObject {
         "systemgroup.com.apple.mobilegestaltcache/Library/Caches/" +
         "com.apple.MobileGestalt.plist"
     static let artworkKey = "oPeik/9e8lQWMszEjbPzng"
+    // Dynamic Island capability flag in CacheExtra. Current
+    // iOS 27 tools (GestaltX, mond) write it together with the
+    // artwork subtype; subtype alone is the older route.
+    static let capabilityKey = "YlEtTtHlNesRBMal1CqRaA"
 
     @Published var status = "Sonde non lancée."
     @Published var currentSubtype: Int?
@@ -247,19 +251,22 @@ final class GestaltTweaker: ObservableObject {
             }
             artwork["ArtworkDeviceSubType"] = value
             extra[Self.artworkKey] = artwork
+            extra[Self.capabilityKey] = true
             plist["CacheExtra"] = extra
             guard let data = try? PropertyListSerialization.data(
                 fromPropertyList: plist, format: .binary, options: 0),
                   writeInPlace(data),
                   let check = readPlist(),
-                  subtype(of: check) == value
+                  subtype(of: check) == value,
+                  (check["CacheExtra"] as? [String: Any])?[
+                      Self.capabilityKey] as? Bool == true
             else {
                 status = "Écriture ou vérification échouée. " +
                     "Restaure le backup avant de redémarrer."
                 return false
             }
             currentSubtype = value
-            status = "Subtype \(value) écrit et vérifié. " +
+            status = "Subtype \(value) + capability écrits et vérifiés. " +
                 "Redémarre l'iPhone pour appliquer."
             return true
         }
