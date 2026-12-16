@@ -138,7 +138,29 @@ final class GestaltTweaker: ObservableObject {
         }
         diagnostic = "Bundle: \(Bundle.main.bundleIdentifier ?? "?")\n" +
             "Groupes signés: \(groups.joined(separator: ", "))\n" +
-            "Conteneur: \(containers.joined(separator: ", "))"
+            "Conteneur: \(containers.joined(separator: ", "))\n" +
+            "Profil: \(profileSummary())"
+    }
+
+    /// Entitlements of the embedded provisioning profile, so a
+    /// container-nil can be blamed on profile vs signer exactly.
+    func profileSummary() -> String {
+        guard let url = Bundle.main.url(
+                forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .isoLatin1),
+              let start = text.range(of: "<?xml"),
+              let end = text.range(of: "</plist>"),
+              let plistData = String(text[start.lowerBound..<end.upperBound])
+                .data(using: .utf8),
+              let plist = try? PropertyListSerialization.propertyList(
+                from: plistData, format: nil) as? [String: Any],
+              let ent = plist["Entitlements"] as? [String: Any]
+        else { return "illisible" }
+        let appID = ent["application-identifier"] as? String ?? "?"
+        let groups = (ent["com.apple.security.application-groups"]
+            as? [String])?.joined(separator: ",") ?? "aucun groupe"
+        return "\(appID) | \(groups)"
     }
 
     /// App Groups actually present in the signed entitlements,
