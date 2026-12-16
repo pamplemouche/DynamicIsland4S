@@ -103,6 +103,12 @@ enum WorseQuery {
     }
 }
 
+struct IntelligenceCapability: Identifiable {
+    let id: String
+    let title: String
+    let key: String
+}
+
 @MainActor
 final class GestaltTweaker: ObservableObject {
     static let appGroup = "group.com.dev.pamplemouche.apps"
@@ -126,6 +132,31 @@ final class GestaltTweaker: ObservableObject {
     static let regionCodeKey = "h63QSdBCiT/z0WU6rdQv6Q"
     static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
     static let aiSpoofProductType = "iPhone16,2"
+    // Extra Intelligence capability flags (GestaltX
+    // Capabilities.swift, GPL-3.0, cross-checked against
+    // MGKeys/Nugget/mond): each is advertised with value 1
+    // and needs a restart. Photos Clean Up is NOT covered
+    // by the generative-model flag above, which is why it
+    // stays missing after a plain AI activation. Image
+    // Playground has no known flag in GestaltX.
+    static let intelligenceCapabilities:
+        [IntelligenceCapability] = [
+        .init(id: "photosCleanUp",
+              title: "Photos Clean Up (gomme magique)",
+              key: "XNCjqOupLM/S8fNyxRNQTA"),
+        .init(id: "audioIntelligence",
+              title: "Audio Intelligence",
+              key: "rb2tKZxlj0Gm2tBmUQSLqQ"),
+        .init(id: "personalTranslator",
+              title: "Personal Translator",
+              key: "M1n2sAqf33NAOgZRGxQYBA"),
+        .init(id: "handwritingSynthesis",
+              title: "Handwriting Synthesis",
+              key: "YgYIIViDt1kgzyIsIV61vA"),
+        .init(id: "alwaysListeningSiri",
+              title: "Hey Siri toujours à l'écoute",
+              key: "TusANsf9Lfe3P/9fIXXSrQ"),
+    ]
 
     @Published var status = "Sonde non lancée."
     @Published var currentSubtype: Int?
@@ -134,6 +165,7 @@ final class GestaltTweaker: ObservableObject {
     @Published var diagnostic = ""
     @Published var aiEnabled = false
     @Published var siriAIEnabled = false
+    @Published var capabilityEnabled: [String: Bool] = [:]
 
     var backupURL: URL {
         let docs = FileManager.default.urls(
@@ -152,9 +184,22 @@ final class GestaltTweaker: ObservableObject {
             .appendingPathComponent("RegionCode-original.txt")
     }
 
+    /// Original values of the extra capability keys, so
+    /// disabling restores exactly what was there (a key
+    /// recorded as "__absent__" is removed again).
+    private var savedCapabilitiesURL: URL {
+        backupURL.deletingLastPathComponent()
+            .appendingPathComponent("Capabilities-original.plist")
+    }
+
     init() {
         aiEnabled = FileManager.default.fileExists(
             atPath: savedProductTypeURL.path)
+        for capability in Self.intelligenceCapabilities {
+            capabilityEnabled[capability.id] =
+                UserDefaults.standard.bool(
+                    forKey: "capability.\(capability.id)")
+        }
         hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
         let groups = signedAppGroups()
         let containers = groups.map { g in
@@ -472,6 +517,71 @@ final class GestaltTweaker: ObservableObject {
         _ = done
     }
 
+    /// One extra Intelligence capability flag (Photos
+    /// Clean Up & co.): value 1 to advertise, exact
+    /// original restored on disable, restart required.
+    /// Hardware/region/model downloads still decide
+    /// whether the feature really appears.
+    func setCapability(id: String, title: String,
+                       key: String, enabled: Bool) {
+        let done: Bool? = withAccess {
+            guard makeBackupIfNeeded() else {
+                status = "Backup impossible, écriture annulée."
+                return false
+            }
+            guard var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any]
+            else {
+                status = "Structure MobileGestalt inattendue, annulé."
+                return false
+            }
+            var saved = (NSDictionary(
+                contentsOf: savedCapabilitiesURL)
+                as? [String: Any]) ?? [:]
+            if enabled {
+                if saved[key] == nil {
+                    saved[key] = extra[key] ?? "__absent__"
+                    (saved as NSDictionary).write(
+                        to: savedCapabilitiesURL, atomically: true)
+                }
+                extra[key] = 1
+            } else if let original = saved[key] {
+                if (original as? String) == "__absent__" {
+                    extra.removeValue(forKey: key)
+                } else {
+                    extra[key] = original
+                }
+            } else {
+                extra.removeValue(forKey: key)
+            }
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  let checkExtra = check["CacheExtra"] as? [String: Any],
+                  enabled
+                    ? (checkExtra[key] as? Int == 1)
+                    : (checkExtra[key] as? Int != 1 ||
+                       (saved[key] as? Int) == 1)
+            else {
+                status = "Écriture \(title) échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            capabilityEnabled[id] = enabled
+            UserDefaults.standard.set(
+                enabled, forKey: "capability.\(id)")
+            status = enabled
+                ? "\(title) activé. Redémarre l'iPhone, " +
+                  "le modèle peut devoir se télécharger."
+                : "\(title) désactivé, valeur d'origine " +
+                  "restaurée. Redémarre l'iPhone."
+            return true
+        }
+        _ = done
+    }
+
     /// Step 2 of the community procedure: once models are
     /// downloaded, restore the real ProductType (repairs
     /// Face ID) while keeping the AI flag and SiriMode.
@@ -616,6 +726,29 @@ struct GestaltTweakerView: View {
                        get: { tweaker.siriAIEnabled },
                        set: { tweaker.setSiriAI($0) }))
                 .disabled(!tweaker.probeOK && !tweaker.siriAIEnabled)
+            Text("Capacités Intelligence en plus (redémarrage " +
+                 "requis, modèle à télécharger possible) :")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
+            ForEach(GestaltTweaker.intelligenceCapabilities) {
+                capability in
+                Toggle(capability.title,
+                       isOn: Binding(
+                           get: {
+                               tweaker.capabilityEnabled[
+                                   capability.id] ?? false
+                           },
+                           set: {
+                               tweaker.setCapability(
+                                   id: capability.id,
+                                   title: capability.title,
+                                   key: capability.key,
+                                   enabled: $0)
+                           }))
+                    .disabled(!tweaker.probeOK &&
+                              !(tweaker.capabilityEnabled[
+                                  capability.id] ?? false))
+            }
             Button("Finaliser : restaurer mon modèle, garder l'AI") {
                 tweaker.finalizeAppleIntelligence()
             }
