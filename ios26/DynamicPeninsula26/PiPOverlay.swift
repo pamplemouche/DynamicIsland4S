@@ -247,12 +247,30 @@ final class PiPOverlay: NSObject {
         titleLabel?.text = event.title
         subtitleLabel?.text = event.subtitle
         let resting = !expanded
-        clockLabel?.isHidden = !resting
-        dotView?.isHidden = !resting
+        // 4S language: resting is a mini bubble centered under the
+        // notch; on action it unfolds into the full pill.
+        clockLabel?.isHidden = true
+        dotView?.isHidden = true
         titleLabel?.isHidden = resting
         subtitleLabel?.isHidden = resting || event.subtitle.isEmpty
-        iconView?.isHidden = resting
-        iconCircle?.isHidden = resting
+        iconView?.isHidden = false
+        iconCircle?.isHidden = false
+        if let circle = iconCircle, let host = circle.superview {
+            circle.translatesAutoresizingMaskIntoConstraints = true
+            let bubble: CGFloat = resting ? 40 : 44
+            circle.frame = resting
+                ? CGRect(x: host.bounds.midX - bubble / 2, y: 6,
+                         width: bubble, height: bubble)
+                : CGRect(x: 20, y: host.bounds.midY - bubble / 2,
+                         width: bubble, height: bubble)
+            circle.layer.cornerRadius = bubble / 2
+            if let icon = iconView {
+                icon.translatesAutoresizingMaskIntoConstraints = true
+                icon.frame = CGRect(x: circle.frame.midX - 11,
+                                    y: circle.frame.midY - 11,
+                                    width: 22, height: 22)
+            }
+        }
         iconCircle?.backgroundColor = UIColor(event.accent).withAlphaComponent(0.18)
         iconView?.image = UIImage(systemName: event.symbolName)
         iconView?.tintColor = UIColor(event.accent)
