@@ -119,6 +119,7 @@ final class GestaltTweaker: ObservableObject {
     @Published var currentSubtype: Int?
     @Published var probeOK = false
     @Published var hasBackup = false
+    @Published var diagnostic = ""
 
     private var backupURL: URL {
         let docs = FileManager.default.urls(
@@ -129,6 +130,9 @@ final class GestaltTweaker: ObservableObject {
 
     init() {
         hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
+        let groups = signedAppGroups()
+        diagnostic = "Bundle: \(Bundle.main.bundleIdentifier ?? "?")\n" +
+            "Groupes signés: \(groups.joined(separator: ", "))"
     }
 
     /// App Groups actually present in the signed entitlements,
@@ -302,6 +306,9 @@ struct GestaltTweakerView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Tweaker Dynamic Island")
                 .font(.headline)
+            Text(tweaker.diagnostic)
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
             Text(tweaker.status)
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.7))
