@@ -162,6 +162,9 @@ final class GestaltTweaker: ObservableObject {
         .init(id: "bootChime",
               title: "Son de démarrage / extinction",
               key: "QHxt+hGLaBPbQJbXiUJX3w"),
+        .init(id: "actionButton",
+              title: "Bouton Action (réglages)",
+              key: "cT44WE1EohiwRzhsZ8xEsw"),
     ]
 
     @Published var status = "Sonde non lancée."
