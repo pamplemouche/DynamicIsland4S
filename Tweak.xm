@@ -636,8 +636,14 @@ typedef enum {
                      animations:^{
                          [self applyIconLayoutForState:state];
                          if ([statusBarView isKindOfClass:[UIView class]]) {
-                             statusBarView.transform =
-                                 CGAffineTransformMakeTranslation(0.0f, statusShift);
+                             /* CGAffineTransformMakeTranslation is an
+                              * external CoreGraphics symbol in the 7.1
+                              * SDK; build the transform by hand. */
+                             CGAffineTransform shift;
+                             shift.a = 1.0f; shift.b = 0.0f;
+                             shift.c = 0.0f; shift.d = 1.0f;
+                             shift.tx = 0.0f; shift.ty = statusShift;
+                             statusBarView.transform = shift;
                          }
                          _pillView.frame = overshootFrame;
                          _pillView.layer.cornerRadius = targetRadius;
