@@ -156,6 +156,12 @@ final class GestaltTweaker: ObservableObject {
         .init(id: "alwaysListeningSiri",
               title: "Hey Siri toujours à l'écoute",
               key: "TusANsf9Lfe3P/9fIXXSrQ"),
+        .init(id: "chargeLimit",
+              title: "Limite de charge 80 %",
+              key: "37NVydb//GP/GrhuTN+exg"),
+        .init(id: "bootChime",
+              title: "Son de démarrage / extinction",
+              key: "QHxt+hGLaBPbQJbXiUJX3w"),
     ]
 
     @Published var status = "Sonde non lancée."
