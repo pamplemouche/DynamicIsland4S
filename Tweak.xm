@@ -73,6 +73,7 @@ typedef enum {
     BOOL _isCharging;
     BOOL _dragging;
     CGFloat _extraTopInset;
+    CGRect _savedTimeFrame;
 }
 
 @property (nonatomic, retain) UIView *pillView;
@@ -80,6 +81,7 @@ typedef enum {
 - (void)showBattery;
 - (void)handleMediaChange;
 - (void)retractToBubble;
+- (void)setState:(DIState)state mode:(DIMode)mode;
 @end
 
 @implementation DIWindow
@@ -549,7 +551,7 @@ typedef enum {
  * so the grid moves down by the difference. The bubble overlaps nothing. */
 - (CGFloat)extraTopInsetForState:(DIState)state {
     switch (state) {
-        case DIStateExpanded: return 56.0f;
+        case DIStateExpanded: return 36.0f;
         case DIStateCompact:  return 6.0f;
         case DIStateBubble:
         default:              return 0.0f;
@@ -585,6 +587,10 @@ typedef enum {
     }
 }
 
+- (void)applyClockSwap {
+    [self setState:_state mode:_mode];
+}
+
 - (void)setState:(DIState)state mode:(DIMode)mode {
     _state = state;
     _mode = mode;
@@ -604,9 +610,11 @@ typedef enum {
     CGFloat mediaAlpha = showMedia ? 1.0f : 0.0f;
     CGFloat dotAlpha = (state == DIStateBubble) ? 1.0f : 0.0f;
 
-    /* Move the whole status bar (time included) below the pill
-     * instead of letting the pill cover it. The status bar view is
-     * private; resolve it defensively and only transform it. */
+    /* Put the clock where "Aucune SIM" sits (top-left) while the
+     * pill is out, so the centred pill never covers the time.
+     * Status bar items are private views; traverse defensively,
+     * match labels by text, hide the no-SIM label and move the
+     * time label to its frame. Restored when back to bubble. */
     UIView *statusBarView = nil;
     @try {
         statusBarView = [[UIApplication sharedApplication]
@@ -614,8 +622,48 @@ typedef enum {
     } @catch (NSException *exception) {
         statusBarView = nil;
     }
-    CGFloat statusShift = (state == DIStateExpanded) ? 54.0f :
-                          (state == DIStateCompact) ? 22.0f : 0.0f;
+    if ([statusBarView isKindOfClass:[UIView class]]) {
+        NSMutableArray *labels = [NSMutableArray array];
+        NSMutableArray *stack = [NSMutableArray arrayWithObject:statusBarView];
+        while ([stack count] > 0) {
+            UIView *view = [stack lastObject];
+            [stack removeLastObject];
+            if ([view isKindOfClass:[UILabel class]]) {
+                [labels addObject:view];
+            }
+            [stack addObjectsFromArray:[view subviews]];
+        }
+        UILabel *simLabel = nil;
+        UILabel *timeLabel = nil;
+        for (UILabel *label in labels) {
+            NSString *text = label.text;
+            if (text == nil) continue;
+            if ([text rangeOfString:@"SIM"].location != NSNotFound) {
+                simLabel = label;
+            } else if ([text rangeOfString:@":"].location != NSNotFound &&
+                       [text length] <= 8) {
+                timeLabel = label;
+            }
+        }
+        BOOL pillOut = YES; /* clock always replaces no-SIM */
+        if (simLabel != nil) {
+            simLabel.hidden = pillOut;
+        }
+        if (timeLabel != nil && simLabel != nil) {
+            if (pillOut) {
+                if (_savedTimeFrame.size.width == 0.0f) {
+                    _savedTimeFrame = timeLabel.frame;
+                }
+                CGRect f = simLabel.frame;
+                f.size.width = _savedTimeFrame.size.width;
+                timeLabel.frame = f;
+                timeLabel.textAlignment = NSTextAlignmentLeft;
+            } else if (_savedTimeFrame.size.width > 0.0f) {
+                timeLabel.frame = _savedTimeFrame;
+                timeLabel.textAlignment = NSTextAlignmentCenter;
+            }
+        }
+    }
 
     /* Apple-like spring: fast ease-out with a slight overshoot,
      * then settle. iOS 6 has no spring API, so overshoot the frame
@@ -635,16 +683,6 @@ typedef enum {
                                 UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
                          [self applyIconLayoutForState:state];
-                         if ([statusBarView isKindOfClass:[UIView class]]) {
-                             /* CGAffineTransformMakeTranslation is an
-                              * external CoreGraphics symbol in the 7.1
-                              * SDK; build the transform by hand. */
-                             CGAffineTransform shift;
-                             shift.a = 1.0f; shift.b = 0.0f;
-                             shift.c = 0.0f; shift.d = 1.0f;
-                             shift.tx = 0.0f; shift.ty = statusShift;
-                             statusBarView.transform = shift;
-                         }
                          _pillView.frame = overshootFrame;
                          _pillView.layer.cornerRadius = targetRadius;
                          [self layoutPillContent];
@@ -842,6 +880,9 @@ static DIWindow *diWindow = nil;
     }
     diWindow.windowLevel = UIWindowLevelStatusBar + 1;
     diWindow.hidden = NO;
+    /* Apply the clock/no-SIM swap once the status bar exists. */
+    [diWindow performSelector:@selector(applyClockSwap)
+                   withObject:nil afterDelay:1.0];
 }
 
 %end
