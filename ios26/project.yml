@@ -8,7 +8,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.1.4"
+    MARKETING_VERSION: "1.1.5"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   DynamicPeninsula26:
@@ -39,7 +39,7 @@ targets:
           - group.com.dev.pamplemouche.apps
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.dynamicpeninsula26
+        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.DynamicPeninsula26
     dependencies:
       - target: PeninsulaWidget
         embed: true
@@ -57,4 +57,4 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.dynamicpeninsula26.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.pamplemouche.DynamicPeninsula26.widget
