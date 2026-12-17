@@ -6,15 +6,72 @@ Maintainer: pamplemouche
 Installed-Size: 76
 Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
 Filename: debs/com.pamplemouche.dynamicisland4s_1.4.0_iphoneos-arm.deb
-Size: 13566
-MD5sum: c25d96c6ba64d128f5c1822acb4bb7df
-SHA1: a9e7a3254c5778fae5213b524c5dbb5c5e1043b7
-SHA256: 8c3bd2bf8f186a202895ee454571d5d542ae4db0048ca27d556d082c502c443e
-SHA512: 3a5e496a979303b8257ff440bbcd8141ad73b84ef2cce8ecfd98150bb476c41c7d293dcf6527266be05668ba06a7887657eff1d3beec9611eebb563bd01ccfc6
+Size: 13574
+MD5sum: cfac0f962735224ceea8939451a5ac37
+SHA1: 3b0c9c6166c2504f02db08c461d2d198c145f9c1
+SHA256: 53b2f70191842f08da8080300310df1e34791b67824a1a5db301c546cc1dcb34
+SHA512: 8e9e754250745cc102270a9ca30b2beb283b165a05029f8e9428aab58e88933ce72d637ee9006989f57ed8446a1bd742313e99edd5ff4ad746d868cc9f74e3af
 Description: Dynamic Island pour iPhone 4S sous iOS 6.1.3 et 7.1.2 (armv7, 320x480).
 Name: DynamicIsland4S
 Author: pamplemouche
 Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
 SileoDepiction: https://pamplemouche.github.io/DynamicIsland4S/sileo-depiction.json
+Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png
+
+Package: com.pamplemouche.lockscreen27
+Architecture: iphoneos-arm
+Version: 1.0.0
+Section: Tweaks
+Maintainer: pamplemouche
+Installed-Size: 56
+Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
+Filename: debs/com.pamplemouche.lockscreen27_1.0.0_iphoneos-arm.deb
+Size: 4390
+MD5sum: bdebadae950f487cd8bf8e1561837c95
+SHA1: 90326638048ce248e4a2cab719b7dd79a7c3ecff
+SHA256: 476325420807290b04c5a25685f5c043e6668174656a55868638c906a21b91bf
+SHA512: f1267e2db7d9d55cc3fca3966f88388dc7ba9dadc673f01d3e868b5d51b058085e6d3e45dbe6c56a4fe7588fb4265182445e82bc860a0bf02d34e9c8465369d8
+Description: Horloge lock screen moderne grande taille pour iPhone 4S iOS 6/7.
+Name: LockScreen27
+Author: pamplemouche
+Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
+Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png
+
+Package: com.pamplemouche.settings27
+Architecture: iphoneos-arm
+Version: 1.0.0
+Section: Tweaks
+Maintainer: pamplemouche
+Installed-Size: 56
+Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
+Filename: debs/com.pamplemouche.settings27_1.0.0_iphoneos-arm.deb
+Size: 3366
+MD5sum: 404e9376b0d61986307a7d04c945d216
+SHA1: 0282b879ca05d1026bfb3bb6b28ffa53b324892a
+SHA256: d86d38595efc9454404a0746b006cbf183c7ffb7d535fdfede65139e8a7adc08
+SHA512: a47be80fcb5c93fdd604e3dfd5fc39df7e49ec986e0e239d1d8c106c522e7812e7ffce22ff78704853a338c89ad6f5cefcf4cf8e6c5f1267dabe2eb8d5aff560
+Description: Restyle plat moderne des Reglages pour iPhone 4S iOS 6/7.
+Name: Settings27
+Author: pamplemouche
+Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
+Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png
+
+Package: com.pamplemouche.springboard27
+Architecture: iphoneos-arm
+Version: 1.0.0
+Section: Tweaks
+Maintainer: pamplemouche
+Installed-Size: 56
+Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
+Filename: debs/com.pamplemouche.springboard27_1.0.0_iphoneos-arm.deb
+Size: 3684
+MD5sum: e8425625fca3b29405a18f7a5eb79e32
+SHA1: 53470ff05041273111eb378e18811f05cf75e5b4
+SHA256: 91b415cbdbf33ca8136bb9d2cbdaf84422f2625680356de9c5dfcccb69787e29
+SHA512: 9461eb90bbd0f66ef8f6cc1a4cced015cf7c3c7d2110c9a727aef827257f4c52b85fad5832632f4cea3fcf55d06f272ee616f31a920f1b534667cbb5d65f7b36
+Description: Dock translucide plat et labels propres pour iPhone 4S iOS 6/7.
+Name: SpringBoard27
+Author: pamplemouche
+Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
 Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png
 
