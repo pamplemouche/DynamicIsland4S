@@ -16,8 +16,26 @@ static BOOL lsLocked = NO;
 + (void)lockChanged:(NSNotification *)n;
 @end
 @implementation LS27
++ (BOOL)queryLocked {
+    /* Poll the real lock state: Darwin names vary 6 vs 7. */
+    @try {
+        Class c = NSClassFromString(@"SBAwayController");
+        id ctrl = [c performSelector:
+            @selector(sharedAwayController)];
+        if ([ctrl respondsToSelector:@selector(isLocked)])
+            return [ctrl performSelector:@selector(isLocked)] != nil;
+    } @catch (NSException *e) {}
+    @try {
+        Class c = NSClassFromString(@"SBLockScreenManager");
+        id mgr = [c performSelector:@selector(sharedInstance)];
+        if ([mgr respondsToSelector:@selector(isUILocked)])
+            return [mgr performSelector:@selector(isUILocked)] != nil;
+    } @catch (NSException *e) {}
+    return lsLocked;
+}
 + (void)refresh {
     if (!lsWindow) return;
+    lsLocked = [self queryLocked];
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
     [f setDateFormat:@"HH:mm"];
     lsTime.text = [f stringFromDate:[NSDate date]];
@@ -80,7 +98,7 @@ static void lsDarwin(CFNotificationCenterRef c, void *o,
         CFNotificationCenterGetDarwinNotifyCenter(), NULL,
         lsDarwin, CFSTR("com.apple.springboard.hasunlocked"),
         NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
-    lsTimer = [[NSTimer scheduledTimerWithTimeInterval:5
+    lsTimer = [[NSTimer scheduledTimerWithTimeInterval:0.5
         target:[LS27 class] selector:@selector(refresh)
         userInfo:nil repeats:YES] retain];
     [LS27 refresh];
