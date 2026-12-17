@@ -875,7 +875,7 @@ static void diLayoutStatusBar(UIView *foreground) {
             ? 188.0f : 108.0f;
         NSMutableArray *items = [NSMutableArray array];
         diCollectStatusItems(foreground, foreground, items, 0);
-        UIView *timeView = nil;
+        NSMutableArray *timeViews = [NSMutableArray array];
         NSMutableArray *icons = [NSMutableArray array];
         for (UIView *v in items) {
             if (diIsClass(v, @"UIStatusBarServiceItemView")) {
@@ -883,7 +883,7 @@ static void diLayoutStatusBar(UIView *foreground) {
                 v.frame = diFrameInForeground(foreground, v,
                     0.0f, 0.0f);
             } else if (diIsClass(v, @"UIStatusBarTimeItemView")) {
-                timeView = v;
+                [timeViews addObject:v];
             } else if (diIsClass(v, @"UIStatusBarSignalStrengthItemView") ||
                        diIsClass(v, @"UIStatusBarDataNetworkItemView") ||
                        diIsClass(v, @"UIStatusBarTetheringItemView") ||
@@ -895,16 +895,35 @@ static void diLayoutStatusBar(UIView *foreground) {
                     [icons addObject:v];
             }
         }
-        if (timeView != nil) {
+        if ([timeViews count] > 0) {
+            UIView *timeView = [timeViews objectAtIndex:0];
+            /* SpringBoard can carry several time items (home,
+               lock, NC); forcing only the last left the visible
+               one centred under the pill. Force every one, plus
+               ancestors: a hidden/clipping ancestor in SpringBoard
+               made the clock vanish while apps were fine. */
+            for (UIView *tv in timeViews) {
+                CGFloat w = tv.frame.size.width;
+                if (w < 44.0f) w = 44.0f;
+                if (w > 64.0f) w = 64.0f;
+                tv.hidden = NO; tv.alpha = 1.0f;
+                tv.clipsToBounds = NO;
+                tv.frame = diFrameInForeground(foreground, tv, 6.0f, w);
+                UIView *anc = tv.superview;
+                while (anc != nil && anc != foreground) {
+                    anc.hidden = NO; anc.alpha = 1.0f;
+                    anc.clipsToBounds = NO;
+                    anc = anc.superview;
+                }
+                if (tv.superview != nil)
+                    [tv.superview bringSubviewToFront:tv];
+                [tv setNeedsDisplay];
+            }
             /* Keep real width, floor 44 so HH:mm never clips,
                never hidden, never transparent. */
             CGFloat tw = timeView.frame.size.width;
             if (tw < 44.0f) tw = 44.0f;
             if (tw > 64.0f) tw = 64.0f;
-            timeView.hidden = NO; timeView.alpha = 1.0f;
-            timeView.frame = diFrameInForeground(foreground,
-                timeView, 6.0f, tw);
-            [timeView setNeedsDisplay];
             CGFloat x = 6.0f + tw + 4.0f;
             NSArray *sorted = [icons sortedArrayUsingComparator:
                 ^NSComparisonResult(UIView *a, UIView *b) {
@@ -932,6 +951,25 @@ static void diLayoutStatusBar(UIView *foreground) {
 - (void)layoutSubviews {
     %orig;
     diLayoutStatusBar(self);
+}
+%end
+
+/* The native clock must never be hidden by the system layout in
+   SpringBoard (it was, while apps were fine). */
+@interface UIStatusBarTimeItemView : UIView
+@end
+%hook UIStatusBarTimeItemView
+- (void)setHidden:(BOOL)hidden { %orig(NO); }
+- (void)setAlpha:(CGFloat)alpha { %orig(1.0f); }
+- (void)layoutSubviews {
+    %orig;
+    @try {
+        UIView *anc = self.superview;
+        while (anc != nil &&
+               !diIsClass(anc, @"UIStatusBarForegroundView"))
+            anc = anc.superview;
+        if (anc != nil) diLayoutStatusBar(anc);
+    } @catch (NSException *e) {}
 }
 %end
 
