@@ -187,7 +187,7 @@ typedef enum {
 
 - (void)orientationChanged:(NSNotification *)notification {
     [self updateVisibility];
-    if (!_pillView.hidden) {
+    if (YES) {
         [UIView animateWithDuration:0.3
                          animations:^{
                              _pillView.frame = [self frameForState:_state];
@@ -201,19 +201,12 @@ typedef enum {
     [self updateVisibility];
 }
 
-/* Hide in landscape and when the system status bar is hidden
- * (fullscreen games such as Minecraft). No polling timer. */
+/* Noam wants the island always visible, including fullscreen
+ * games and landscape. Never hide it; layoutSubviews recentres
+ * it from current bounds on rotation. */
 - (void)updateVisibility {
-    UIApplication *app = [UIApplication sharedApplication];
-    UIInterfaceOrientation o = app.statusBarOrientation;
-    BOOL landscape = UIInterfaceOrientationIsLandscape(o) ||
-        self.bounds.size.width > self.bounds.size.height;
-    BOOL barHidden = _statusBarHidden || app.statusBarHidden ||
-        app.statusBarFrame.size.height <= 0.0f;
-    _pillView.hidden = landscape || barHidden;
-    if (_pillView.hidden) {
-        [self applyIconLayoutForState:DIStateBubble];
-    }
+    _pillView.hidden = NO;
+    self.hidden = NO;
 }
 
 #pragma mark - Drawn icons (no emoji/font dependency on iOS 6)
@@ -817,6 +810,11 @@ static DIWindow *diWindow = nil;
 
 - (void)applicationDidFinishLaunching:(id)application {
     %orig;
+    /* Loaded in every UIKit process for the status-bar layout;
+       the island window itself is SpringBoard-only. */
+    if (![[[NSProcessInfo processInfo] processName]
+            isEqualToString:@"SpringBoard"])
+        return;
 
     if (diWindow == nil) {
         diWindow = [[DIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
@@ -839,21 +837,51 @@ static BOOL diIsClass(UIView *v, NSString *name) {
     return c != Nil && [v isKindOfClass:c];
 }
 static BOOL diLayingOutStatusBar = NO;
+static void diCollectStatusItems(UIView *root, UIView *v,
+    NSMutableArray *found, int depth) {
+    if (v == nil || depth > 4) return;
+    for (UIView *sub in [v subviews]) {
+        NSString *cls = NSStringFromClass([sub class]);
+        if ([cls hasPrefix:@"UIStatusBar"] &&
+            [cls hasSuffix:@"ItemView"])
+            [found addObject:sub];
+        else
+            diCollectStatusItems(root, sub, found, depth + 1);
+    }
+}
+static CGRect diFrameInForeground(UIView *foreground, UIView *v,
+    CGFloat x, CGFloat width) {
+    CGRect f = v.frame;
+    f.size.width = width;
+    if (f.size.height <= 0.0f || f.size.height > 20.0f)
+        f.size.height = 20.0f;
+    f.origin.x = x; f.origin.y = 0.0f;
+    if (v.superview != nil && v.superview != foreground)
+        f.origin = [foreground convertPoint:f.origin
+            toView:v.superview];
+    return f;
+}
 static void diLayoutStatusBar(UIView *foreground) {
     if (diLayingOutStatusBar) return;
     diLayingOutStatusBar = YES;
     @try {
-        if (foreground == nil ||
-            foreground.bounds.size.width > 340.0f) {
-            diLayingOutStatusBar = NO;
-            return;
+        if (foreground == nil) {
+            diLayingOutStatusBar = NO; return;
         }
+        /* Landscape foreground is 480 wide: pill recentres to
+           x=192..288, left block may use up to x=188. Portrait
+           cap stays 108 (pill x=112). */
+        CGFloat cap = foreground.bounds.size.width > 340.0f
+            ? 188.0f : 108.0f;
+        NSMutableArray *items = [NSMutableArray array];
+        diCollectStatusItems(foreground, foreground, items, 0);
         UIView *timeView = nil;
         NSMutableArray *icons = [NSMutableArray array];
-        for (UIView *v in [foreground subviews]) {
+        for (UIView *v in items) {
             if (diIsClass(v, @"UIStatusBarServiceItemView")) {
-                v.hidden = YES;
-                CGRect f = v.frame; f.size.width = 0.0f; v.frame = f;
+                v.hidden = YES; v.alpha = 0.0f;
+                v.frame = diFrameInForeground(foreground, v,
+                    0.0f, 0.0f);
             } else if (diIsClass(v, @"UIStatusBarTimeItemView")) {
                 timeView = v;
             } else if (diIsClass(v, @"UIStatusBarSignalStrengthItemView") ||
@@ -866,40 +894,33 @@ static void diLayoutStatusBar(UIView *foreground) {
                 if (!v.hidden && v.frame.size.width > 0.0f)
                     [icons addObject:v];
             }
-            /* Battery / battery-percent: untouched, far right. */
         }
-        if (timeView == nil) {
-            diLayingOutStatusBar = NO;
-            return;
-        }
-        CGFloat x = 6.0f;
-        CGRect tf = timeView.frame;
-        if (tf.size.width <= 0.0f || tf.size.width > 54.0f)
-            tf.size.width = 44.0f;
-        tf.origin.x = x; tf.origin.y = 0.0f;
-        if (tf.size.height <= 0.0f) tf.size.height = 20.0f;
-        timeView.hidden = NO;
-        timeView.frame = tf;
-        x += tf.size.width + 4.0f;
-        /* Original left-to-right order, compact 3pt spacing. */
-        NSArray *sorted = [icons sortedArrayUsingComparator:
-            ^NSComparisonResult(UIView *a, UIView *b) {
-                if (a.frame.origin.x < b.frame.origin.x)
-                    return NSOrderedAscending;
-                if (a.frame.origin.x > b.frame.origin.x)
-                    return NSOrderedDescending;
-                return NSOrderedSame;
-            }];
-        for (UIView *v in sorted) {
-            CGRect f = v.frame;
-            if (x + f.size.width > 108.0f) {
-                v.hidden = YES; /* never touch pill at x=112 */
-                continue;
+        if (timeView != nil) {
+            /* Keep real width, floor 44 so HH:mm never clips,
+               never hidden, never transparent. */
+            CGFloat tw = timeView.frame.size.width;
+            if (tw < 44.0f) tw = 44.0f;
+            if (tw > 64.0f) tw = 64.0f;
+            timeView.hidden = NO; timeView.alpha = 1.0f;
+            timeView.frame = diFrameInForeground(foreground,
+                timeView, 6.0f, tw);
+            [timeView setNeedsDisplay];
+            CGFloat x = 6.0f + tw + 4.0f;
+            NSArray *sorted = [icons sortedArrayUsingComparator:
+                ^NSComparisonResult(UIView *a, UIView *b) {
+                    if (a.frame.origin.x < b.frame.origin.x)
+                        return NSOrderedAscending;
+                    if (a.frame.origin.x > b.frame.origin.x)
+                        return NSOrderedDescending;
+                    return NSOrderedSame;
+                }];
+            for (UIView *v in sorted) {
+                CGFloat w = v.frame.size.width;
+                if (x + w > cap) { v.hidden = YES; continue; }
+                v.hidden = NO; v.alpha = 1.0f;
+                v.frame = diFrameInForeground(foreground, v, x, w);
+                x += w + 3.0f;
             }
-            f.origin.x = x; f.origin.y = 0.0f;
-            if (f.size.height <= 0.0f) f.size.height = 20.0f;
-            v.frame = f;
-            x += f.size.width + 3.0f;
         }
     } @catch (NSException *e) {}
     diLayingOutStatusBar = NO;
@@ -911,13 +932,6 @@ static void diLayoutStatusBar(UIView *foreground) {
 - (void)layoutSubviews {
     %orig;
     diLayoutStatusBar(self);
-    if (diWindow != nil)
-        [diWindow setStatusBarHiddenFlag:self.hidden];
-}
-- (void)setHidden:(BOOL)hidden {
-    %orig;
-    if (diWindow != nil)
-        [diWindow setStatusBarHiddenFlag:hidden];
 }
 %end
 
