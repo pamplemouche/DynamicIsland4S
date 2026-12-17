@@ -603,13 +603,13 @@ final class GestaltTweaker: ObservableObject {
                   writeInPlace(data),
                   let check = readPlist(),
                   let checkExtra = check["CacheExtra"] as? [String: Any],
-                  allKeys.allSatisfy { k in
-                      enabled
-                        ? (k == "UIParallaxCapability"
-                            ? (checkExtra[k] as? Int == 0)
-                            : (checkExtra[k] as? Bool == true))
-                        : true
-                  }
+                  allKeys.allSatisfy({ k in
+                      if !enabled { return true }
+                      if k == "UIParallaxCapability" {
+                          return checkExtra[k] as? Int == 0
+                      }
+                      return checkExtra[k] as? Bool == true
+                  })
             else {
                 status = "Écriture \(title) échouée. " +
                     "Restaure le backup avant de redémarrer."
