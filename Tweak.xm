@@ -74,6 +74,8 @@ typedef enum {
     BOOL _dragging;
     CGFloat _extraTopInset;
     CGRect _savedTimeFrame;
+    UILabel *_clockLabel;
+    NSTimer *_clockTimer;
 }
 
 @property (nonatomic, retain) UIView *pillView;
@@ -119,13 +121,14 @@ typedef enum {
 
     switch (state) {
         case DIStateBubble:
-            /* Mini bubble: half of it hides above the top edge. */
-            pillWidth = 52.0f;
-            pillHeight = 26.0f;
-            y = -13.0f;
+            /* Resting island: always the photo size. */
+            pillWidth = 96.0f;
+            pillHeight = 20.0f;
+            y = [self topY];
             break;
         case DIStateCompact:
-            pillWidth = 96.0f;
+            /* Mini animation: grows sideways only. */
+            pillWidth = 168.0f;
             pillHeight = 20.0f;
             y = [self topY];
             break;
@@ -146,7 +149,7 @@ typedef enum {
 
 - (CGFloat)cornerRadiusForState:(DIState)state {
     switch (state) {
-        case DIStateBubble:   return 13.0f;
+        case DIStateBubble:   return 10.0f;
         case DIStateCompact:  return 10.0f;
         case DIStateExpanded:
         default:              return 22.0f;
@@ -294,6 +297,24 @@ typedef enum {
     _pillView.userInteractionEnabled = YES;
     [self addSubview:_pillView];
 
+    /* Own clock top-left, replacing "Aucune SIM" for good.
+     * iOS 6 status bar items draw their text, they are not
+     * UILabels, so the old label swap found nothing. */
+    _clockLabel = [[UILabel alloc]
+        initWithFrame:CGRectMake(6.0f, 1.0f, 80.0f, 18.0f)];
+    _clockLabel.backgroundColor = [UIColor clearColor];
+    _clockLabel.textColor = [UIColor whiteColor];
+    _clockLabel.font = [UIFont boldSystemFontOfSize:14.0f];
+    _clockLabel.shadowColor =
+        [UIColor colorWithWhite:0.0f alpha:0.6f];
+    _clockLabel.shadowOffset = CGSizeMake(0.0f, 1.0f);
+    _clockLabel.userInteractionEnabled = NO;
+    [self addSubview:_clockLabel];
+    _clockTimer = [[NSTimer scheduledTimerWithTimeInterval:1.0
+        target:self selector:@selector(refreshClock)
+        userInfo:nil repeats:YES] retain];
+    [self refreshClock];
+
     /* Status dot visible on the retracted bubble. */
     _bubbleDot = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     _bubbleDot.backgroundColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
@@ -305,7 +326,7 @@ typedef enum {
     _batteryIconView.alpha = 0.0f;
     [_pillView addSubview:_batteryIconView];
 
-    _batteryLabel = [self newLabelWithFont:[UIFont boldSystemFontOfSize:19.0f]
+    _batteryLabel = [self newLabelWithFont:[UIFont boldSystemFontOfSize:15.0f]
                                  alignment:NSTextAlignmentLeft];
     [_pillView addSubview:_batteryLabel];
 
@@ -517,10 +538,10 @@ typedef enum {
 - (void)autoHideTimerFired:(NSTimer *)timer {
     [self cancelAutoHideTimer];
     if (_mode == DIModeBattery && _isPlaying && _hasMedia &&
-        _state == DIStateExpanded) {
+        _state == DIStateCompact) {
         /* Charging transient over, music still playing: show media
          * briefly, then retract. */
-        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self setState:DIStateCompact mode:DIModeMedia];
         [self scheduleAutoHideAfter:4.0];
     } else {
         [self retractToBubble];
@@ -587,6 +608,41 @@ typedef enum {
     }
 }
 
+- (void)refreshClock {
+    NSDateFormatter *formatter =
+        [[NSDateFormatter alloc] init];
+    [formatter setDateFormat:@"HH:mm"];
+    _clockLabel.text =
+        [formatter stringFromDate:[NSDate date]];
+    [formatter release];
+    /* Hide the system no-SIM item (far left) and the
+     * centred time item by position, whatever their class. */
+    UIView *statusBarView = nil;
+    @try {
+        statusBarView = [[UIApplication sharedApplication]
+            valueForKey:@"statusBar"];
+    } @catch (NSException *exception) {
+        statusBarView = nil;
+    }
+    if (![statusBarView isKindOfClass:[UIView class]]) return;
+    NSMutableArray *stack =
+        [NSMutableArray arrayWithObject:statusBarView];
+    while ([stack count] > 0) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        CGRect f = view.frame;
+        CGFloat centerX = f.origin.x + f.size.width / 2.0f;
+        if (view != statusBarView &&
+            f.size.height > 8.0f && f.size.height <= 24.0f &&
+            f.size.width > 30.0f && f.size.width < 110.0f &&
+            (f.origin.x < 12.0f ||
+             (centerX > 130.0f && centerX < 190.0f))) {
+            view.hidden = YES;
+        }
+        [stack addObjectsFromArray:[view subviews]];
+    }
+}
+
 - (void)applyClockSwap {
     [self setState:_state mode:_mode];
 }
@@ -596,9 +652,10 @@ typedef enum {
     _mode = mode;
 
     BOOL expanded = (state == DIStateExpanded);
-    BOOL showBattery = expanded &&
+    BOOL mini = (state == DIStateCompact);
+    BOOL showBattery = (expanded || mini) &&
         (mode == DIModeBattery || (mode == DIModeManual && !_hasMedia));
-    BOOL showMedia = expanded &&
+    BOOL showMedia = (expanded || mini) &&
         (mode == DIModeMedia || (mode == DIModeManual && _hasMedia));
 
     _playPauseButton.enabled = showMedia;
@@ -722,7 +779,7 @@ typedef enum {
 
 - (void)showBattery {
     [self updateBatteryLabel];
-    [self setState:DIStateExpanded mode:DIModeBattery];
+    [self setState:DIStateCompact mode:DIModeBattery];
     [self scheduleAutoHideAfter:3.0];
 }
 
@@ -733,10 +790,10 @@ typedef enum {
     [self updateBubbleDot];
     if (_isCharging) {
         [self showBattery];
-    } else if (_mode == DIModeBattery && _state == DIStateExpanded) {
+    } else if (_mode == DIModeBattery && _state == DIStateCompact) {
         [self cancelAutoHideTimer];
         if (_isPlaying && _hasMedia) {
-            [self setState:DIStateExpanded mode:DIModeMedia];
+            [self setState:DIStateCompact mode:DIModeMedia];
             [self scheduleAutoHideAfter:4.0];
         } else {
             [self retractToBubble];
@@ -815,7 +872,7 @@ typedef enum {
     [self updateMediaContent];
 
     if (_isPlaying && _hasMedia) {
-        if (_mode == DIModeBattery && _state == DIStateExpanded) {
+        if (_mode == DIModeBattery && _state == DIStateCompact) {
             /* Let the 3-second charging transient finish; its timer
              * hands the pill back to media. */
             return;
@@ -826,12 +883,12 @@ typedef enum {
             return;
         }
         /* Playback started or track changed: pop out, then retract. */
-        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self setState:DIStateCompact mode:DIModeMedia];
         [self scheduleAutoHideAfter:4.0];
     } else if (wasPlaying && _mode == DIModeMedia) {
         /* Playback paused/stopped: keep the button reachable briefly,
          * then retract into the bubble. */
-        [self setState:DIStateExpanded mode:DIModeMedia];
+        [self setState:DIStateCompact mode:DIModeMedia];
         [self scheduleAutoHideAfter:3.0];
     }
 }
