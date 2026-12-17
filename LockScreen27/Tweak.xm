@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
 
 /* LockScreen27: modern large lock clock, original code.
  * Defensive: private classes resolved at runtime, own overlay
@@ -23,13 +24,15 @@ static BOOL lsLocked = NO;
         id ctrl = [c performSelector:
             @selector(sharedAwayController)];
         if ([ctrl respondsToSelector:@selector(isLocked)])
-            return [ctrl performSelector:@selector(isLocked)] != nil;
+            return ((BOOL (*)(id, SEL))objc_msgSend)(
+                ctrl, @selector(isLocked));
     } @catch (NSException *e) {}
     @try {
         Class c = NSClassFromString(@"SBLockScreenManager");
         id mgr = [c performSelector:@selector(sharedInstance)];
         if ([mgr respondsToSelector:@selector(isUILocked)])
-            return [mgr performSelector:@selector(isUILocked)] != nil;
+            return ((BOOL (*)(id, SEL))objc_msgSend)(
+                mgr, @selector(isUILocked));
     } @catch (NSException *e) {}
     return lsLocked;
 }
