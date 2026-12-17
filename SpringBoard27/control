@@ -1,6 +1,6 @@
 Package: com.pamplemouche.springboard27
 Name: SpringBoard27
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm
 Description: Dock translucide plat et labels propres pour iPhone 4S iOS 6/7.
 Maintainer: pamplemouche
