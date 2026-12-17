@@ -473,8 +473,15 @@ typedef enum {
     } else {
         [self updateBatteryLabel];
         [self updateMediaContent];
-        [self setState:DIStateExpanded mode:DIModeManual];
-        [self scheduleAutoHideAfter:6.0];
+        /* Big island only when media adds content;
+         * battery alone stays a sideways mini. */
+        if (_hasMedia) {
+            [self setState:DIStateExpanded mode:DIModeManual];
+            [self scheduleAutoHideAfter:6.0];
+        } else {
+            [self setState:DIStateCompact mode:DIModeBattery];
+            [self scheduleAutoHideAfter:3.0];
+        }
     }
 }
 
@@ -503,9 +510,13 @@ typedef enum {
             /* Swipe down from the top: pull the island out. */
             [self updateBatteryLabel];
             [self updateMediaContent];
-            DIMode mode = (_isPlaying && _hasMedia) ? DIModeMedia : DIModeManual;
-            [self setState:DIStateExpanded mode:mode];
-            [self scheduleAutoHideAfter:6.0];
+            if (_hasMedia) {
+                [self setState:DIStateExpanded mode:DIModeMedia];
+                [self scheduleAutoHideAfter:6.0];
+            } else {
+                [self setState:DIStateCompact mode:DIModeBattery];
+                [self scheduleAutoHideAfter:3.0];
+            }
         } else if (pushedUp && _state != DIStateBubble) {
             [self retractToBubble];
         } else {
