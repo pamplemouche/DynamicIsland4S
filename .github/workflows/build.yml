@@ -91,38 +91,44 @@ jobs:
           cp -a "$sdk_src" "$THEOS/sdks/iPhoneOS7.1.sdk"
           ls -1 "$THEOS/sdks"
 
-      - name: Build package
-        run: make package FINALPACKAGE=1
-
-      - name: Verify package
+      - name: Build packages
         run: |
-          deb="$(find packages -maxdepth 1 -name '*.deb' -print -quit)"
-          test -n "$deb"
-          echo "Package: $deb"
-          dpkg-deb --info "$deb"
-          dpkg-deb --contents "$deb"
+          make package FINALPACKAGE=1
+          for dir in LockScreen27 Settings27 SpringBoard27; do
+            make -C "$dir" package FINALPACKAGE=1
+          done
+          mkdir -p packages-all
+          cp packages/*.deb packages-all/
+          cp LockScreen27/packages/*.deb packages-all/
+          cp Settings27/packages/*.deb packages-all/
+          cp SpringBoard27/packages/*.deb packages-all/
+          ls -l packages-all
 
-          tmp="$(mktemp -d)"
-          dpkg-deb -x "$deb" "$tmp"
-          dylib="$tmp/Library/MobileSubstrate/DynamicLibraries/DynamicIsland4S.dylib"
-          plist="$tmp/Library/MobileSubstrate/DynamicLibraries/DynamicIsland4S.plist"
-          test -f "$dylib"
-          test -f "$plist"
-          grep -F 'com.apple.springboard' "$plist"
-
-          file "$dylib" | tee "$RUNNER_TEMP/file.txt"
-          grep -q 'armv7' "$RUNNER_TEMP/file.txt"
-
-          "$THEOS/toolchain/linux/iphone/bin/otool" -l "$dylib" \
-            | grep -A 3 'LC_VERSION_MIN_IPHONEOS'
-          "$THEOS/toolchain/linux/iphone/bin/otool" -L "$dylib"
-          sha256sum "$deb"
+      - name: Verify packages
+        run: |
+          count="$(find packages-all -maxdepth 1 -name '*.deb' | wc -l)"
+          test "$count" -eq 4
+          for deb in packages-all/*.deb; do
+            echo "Package: $deb"
+            dpkg-deb --info "$deb"
+            tmp="$(mktemp -d)"
+            dpkg-deb -x "$deb" "$tmp"
+            dylib="$(find "$tmp/Library/MobileSubstrate/DynamicLibraries" -name '*.dylib' -print -quit)"
+            plist="$(find "$tmp/Library/MobileSubstrate/DynamicLibraries" -name '*.plist' -print -quit)"
+            test -f "$dylib"
+            test -f "$plist"
+            file "$dylib" | tee "$RUNNER_TEMP/file.txt"
+            grep -q 'armv7' "$RUNNER_TEMP/file.txt"
+            "$THEOS/toolchain/linux/iphone/bin/otool" -l "$dylib" \
+              | grep -A 3 'LC_VERSION_MIN_IPHONEOS'
+            sha256sum "$deb"
+          done
 
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v7
         with:
-          name: DynamicIsland4S-deb
-          path: packages/*.deb
+          name: DynamicIsland4S-debs
+          path: packages-all/*.deb
           if-no-files-found: error
           retention-days: 30
 
@@ -136,7 +142,7 @@ jobs:
         run: |
           mkdir -p docs/debs
           rm -f docs/debs/*.deb
-          cp packages/*.deb docs/debs/
+          cp packages-all/*.deb docs/debs/
           base64 -d docs/CydiaIcon.png.b64 > docs/CydiaIcon.png
           cd docs
           apt-ftparchive packages debs > Packages
