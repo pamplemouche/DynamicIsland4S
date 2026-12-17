@@ -102,3 +102,12 @@ dominante horizontale), donc les changements de page que Cylinder anime
 ne sont jamais interceptés. Les deux tweaks peuvent être installés
 ensemble.
 (Reste à confirmer sur un appareil réel, comme le reste du tweak.)
+
+## Packages iOS 27 (même source Cydia)
+
+- **DynamicIsland4S 1.4.0** : île 96×20 au repos sans point d'état, non cliquable à vide, mini latérale sur événement réel (charge/média), grande île seulement si média, horloge à la place d'Aucune SIM.
+- **LockScreen27 1.0.0** : grande horloge + date lock screen, horloge système masquée défensivement.
+- **Settings27 1.0.0** : Réglages plats modernes (fond gris clair, cellules blanches arrondies, séparateurs fins).
+- **SpringBoard27 1.0.0** : dock translucide plat arrondi, labels propres, gloss d'icônes masqué défensivement.
+
+Chaque tweak est un package séparé (dossiers `LockScreen27/`, `Settings27/`, `SpringBoard27/`), armv7 iOS 6/7, code original sans assets Apple.

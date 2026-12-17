@@ -1,0 +1,11 @@
+Package: com.pamplemouche.settings27
+Name: Settings27
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: Restyle plat moderne des Reglages pour iPhone 4S iOS 6/7.
+Maintainer: pamplemouche
+Author: pamplemouche
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
+Depiction: https://pamplemouche.github.io/DynamicIsland4S/depiction.html
+Icon: https://pamplemouche.github.io/DynamicIsland4S/CydiaIcon.png

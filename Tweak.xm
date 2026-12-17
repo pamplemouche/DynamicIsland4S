@@ -59,7 +59,6 @@ typedef enum {
 
 @interface DIWindow : UIWindow <UIGestureRecognizerDelegate> {
     UIView *_pillView;
-    UIView *_bubbleDot;
     UIImageView *_batteryIconView;
     UILabel *_batteryLabel;
     UILabel *_titleLabel;
@@ -164,9 +163,6 @@ typedef enum {
     CGFloat width = bounds.size.width;
     CGFloat height = bounds.size.height;
 
-    _bubbleDot.frame = CGRectMake((width - 7.0f) / 2.0f,
-                                  height - 10.0f, 7.0f, 7.0f);
-    _bubbleDot.layer.cornerRadius = 3.5f;
 
     CGFloat batteryGroupWidth = 18.0f + 8.0f + 64.0f;
     CGFloat batteryX = (width - batteryGroupWidth) / 2.0f;
@@ -315,12 +311,6 @@ typedef enum {
         userInfo:nil repeats:YES] retain];
     [self refreshClock];
 
-    /* Status dot visible on the retracted bubble. */
-    _bubbleDot = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
-    _bubbleDot.backgroundColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
-    _bubbleDot.userInteractionEnabled = NO;
-    [_pillView addSubview:_bubbleDot];
-
     _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     _batteryIconView.image = [[self class] boltImage];
     _batteryIconView.alpha = 0.0f;
@@ -400,7 +390,6 @@ typedef enum {
     [self layoutPillContent];
     [self updateBatteryLabel];
     [self updateMediaContent];
-    [self updateBubbleDot];
     return self;
 }
 
@@ -410,7 +399,6 @@ typedef enum {
     [_autoHideTimer release];
     [_musicPlayer endGeneratingPlaybackNotifications];
     [_musicPlayer release];
-    [_bubbleDot release];
     [_batteryIconView release];
     [_batteryLabel release];
     [_titleLabel release];
@@ -466,22 +454,17 @@ typedef enum {
     if (recognizer.state != UIGestureRecognizerStateRecognized) {
         return;
     }
+    [self updateMediaContent];
+    /* Empty island is not tappable: no media, no action.
+     * Battery mini only appears on a real plug event. */
+    if (!_hasMedia) return;
     [self cancelAutoHideTimer];
     if (_state == DIStateExpanded) {
-        [self setState:DIStateCompact mode:_mode];
+        [self setState:DIStateCompact mode:DIModeMedia];
         [self scheduleAutoHideAfter:3.0];
     } else {
-        [self updateBatteryLabel];
-        [self updateMediaContent];
-        /* Big island only when media adds content;
-         * battery alone stays a sideways mini. */
-        if (_hasMedia) {
-            [self setState:DIStateExpanded mode:DIModeManual];
-            [self scheduleAutoHideAfter:6.0];
-        } else {
-            [self setState:DIStateCompact mode:DIModeBattery];
-            [self scheduleAutoHideAfter:3.0];
-        }
+        [self setState:DIStateExpanded mode:DIModeManual];
+        [self scheduleAutoHideAfter:6.0];
     }
 }
 
@@ -507,15 +490,13 @@ typedef enum {
         BOOL pushedUp = translation.y < -24.0f || velocity.y < -350.0f;
 
         if (pulledDown && _state != DIStateExpanded) {
-            /* Swipe down from the top: pull the island out. */
-            [self updateBatteryLabel];
             [self updateMediaContent];
             if (_hasMedia) {
                 [self setState:DIStateExpanded mode:DIModeMedia];
                 [self scheduleAutoHideAfter:6.0];
             } else {
-                [self setState:DIStateCompact mode:DIModeBattery];
-                [self scheduleAutoHideAfter:3.0];
+                /* Nothing on the island: swipe does nothing. */
+                [self setState:DIStateBubble mode:_mode];
             }
         } else if (pushedUp && _state != DIStateBubble) {
             [self retractToBubble];
@@ -562,20 +543,6 @@ typedef enum {
 - (void)retractToBubble {
     [self cancelAutoHideTimer];
     [self setState:DIStateBubble mode:_mode];
-}
-
-- (void)updateBubbleDot {
-    UIColor *color;
-    if (_isPlaying && _hasMedia) {
-        color = [UIColor colorWithRed:0.20f green:0.85f blue:0.35f alpha:1.0f];
-    } else if (_isCharging) {
-        color = [UIColor colorWithRed:1.0f green:0.80f blue:0.10f alpha:1.0f];
-    } else if (_hasMedia) {
-        color = [UIColor whiteColor];
-    } else {
-        color = [UIColor colorWithWhite:0.55f alpha:1.0f];
-    }
-    _bubbleDot.backgroundColor = color;
 }
 
 /* Extra top inset the icon grid needs so apps do not slide under the
@@ -670,13 +637,11 @@ typedef enum {
         (mode == DIModeMedia || (mode == DIModeManual && _hasMedia));
 
     _playPauseButton.enabled = showMedia;
-    [self updateBubbleDot];
 
     CGRect targetFrame = [self frameForState:state];
     CGFloat targetRadius = [self cornerRadiusForState:state];
     CGFloat batteryAlpha = showBattery ? 1.0f : 0.0f;
     CGFloat mediaAlpha = showMedia ? 1.0f : 0.0f;
-    CGFloat dotAlpha = (state == DIStateBubble) ? 1.0f : 0.0f;
 
     /* Put the clock where "Aucune SIM" sits (top-left) while the
      * pill is out, so the centred pill never covers the time.
@@ -754,7 +719,6 @@ typedef enum {
                          _pillView.frame = overshootFrame;
                          _pillView.layer.cornerRadius = targetRadius;
                          [self layoutPillContent];
-                         _bubbleDot.alpha = dotAlpha;
                          _batteryIconView.alpha = batteryAlpha;
                          _batteryLabel.alpha = batteryAlpha;
                          _titleLabel.alpha = mediaAlpha;
@@ -798,7 +762,6 @@ typedef enum {
     UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
     _isCharging = (state == UIDeviceBatteryStateCharging ||
                    state == UIDeviceBatteryStateFull);
-    [self updateBubbleDot];
     if (_isCharging) {
         [self showBattery];
     } else if (_mode == DIModeBattery && _state == DIStateCompact) {
@@ -875,7 +838,6 @@ typedef enum {
     [_playPauseButton setImage:(_isPlaying ? [[self class] pauseImage]
                                            : [[self class] playImage])
                       forState:UIControlStateNormal];
-    [self updateBubbleDot];
 }
 
 - (void)handleMediaChange {
@@ -923,7 +885,6 @@ typedef enum {
     [_playPauseButton setImage:(_isPlaying ? [[self class] pauseImage]
                                            : [[self class] playImage])
                       forState:UIControlStateNormal];
-    [self updateBubbleDot];
     [self scheduleAutoHideAfter:4.0];
 
     [NSObject cancelPreviousPerformRequestsWithTarget:self
