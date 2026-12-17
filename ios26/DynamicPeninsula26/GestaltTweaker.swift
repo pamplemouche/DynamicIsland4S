@@ -107,6 +107,7 @@ struct IntelligenceCapability: Identifiable {
     let id: String
     let title: String
     let key: String
+    var extraKeys: [String] = []
 }
 
 @MainActor
@@ -131,7 +132,16 @@ final class GestaltTweaker: ObservableObject {
     // sets RegionCode to LL (US) to attempt activation.
     static let regionCodeKey = "h63QSdBCiT/z0WU6rdQv6Q"
     static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
-    static let aiSpoofProductType = "iPhone16,2"
+    // Device-specific AI spoof: iPhone -> 15 Pro,
+    // iPad -> iPad Pro M4 (sneakyf1shy tutorial).
+    static var aiSpoofProductType: String {
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? "iPad16,3" : "iPhone16,2"
+    }
+    static var aiSpoofLabel: String {
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? "iPad Pro M4" : "15 Pro"
+    }
     // Extra Intelligence capability flags (GestaltX
     // Capabilities.swift, GPL-3.0, cross-checked against
     // MGKeys/Nugget/mond): each is advertised with value 1
@@ -165,6 +175,20 @@ final class GestaltTweaker: ObservableObject {
         .init(id: "actionButton",
               title: "Bouton Action (réglages)",
               key: "cT44WE1EohiwRzhsZ8xEsw"),
+        // Always-On Display: two Boolean keys together
+        // (GestaltX caution preset). iPhone OLED 60 Hz:
+        // burn-in risk. iPad LCD: grey blacks, heavy
+        // backlight drain, no burn-in.
+        .init(id: "alwaysOnDisplay",
+              title: "Always-On Display",
+              key: "2OOJf1VhaM7NxfRok3HbWQ",
+              extraKeys: ["j8/Omm6s1lsmTDFsXjsBfA"]),
+        .init(id: "liquidGlassLowPower",
+              title: "Liquid Glass basse consommation",
+              key: "SAGvsp6O6kAQ4fEfDJpC4Q"),
+        .init(id: "parallaxOff",
+              title: "Parallaxe fond d'écran (off)",
+              key: "UIParallaxCapability"),
     ]
 
     @Published var status = "Sonde non lancée."
@@ -456,10 +480,10 @@ final class GestaltTweaker: ObservableObject {
             }
             aiEnabled = enabled
             status = enabled
-                ? "Apple Intelligence activée (spoof 15 Pro). " +
-                  "Redémarre l'iPhone."
+                ? "Apple Intelligence activée (spoof " +
+                  "\(Self.aiSpoofLabel)). Redémarre l'appareil."
                 : "Apple Intelligence désactivée, ProductType " +
-                  "restauré. Redémarre l'iPhone."
+                  "restauré. Redémarre l'appareil."
             return true
         }
         _ = done
@@ -532,7 +556,9 @@ final class GestaltTweaker: ObservableObject {
     /// Hardware/region/model downloads still decide
     /// whether the feature really appears.
     func setCapability(id: String, title: String,
-                       key: String, enabled: Bool) {
+                       key: String, enabled: Bool,
+                       extraKeys: [String] = []) {
+        let allKeys = [key] + extraKeys
         let done: Bool? = withAccess {
             guard makeBackupIfNeeded() else {
                 status = "Backup impossible, écriture annulée."
@@ -547,34 +573,43 @@ final class GestaltTweaker: ObservableObject {
             var saved = (NSDictionary(
                 contentsOf: savedCapabilitiesURL)
                 as? [String: Any]) ?? [:]
-            if enabled {
-                if saved[key] == nil {
-                    saved[key] = extra[key] ?? "__absent__"
-                    (saved as NSDictionary).write(
-                        to: savedCapabilitiesURL, atomically: true)
-                }
-                // GestaltX writes a plain Boolean, not Int 1:
-                // plist type matters to MobileGestalt readers.
-                extra[key] = true
-            } else if let original = saved[key] {
-                if (original as? String) == "__absent__" {
-                    extra.removeValue(forKey: key)
+            for k in allKeys {
+                if enabled {
+                    if saved[k] == nil {
+                        saved[k] = extra[k] ?? "__absent__"
+                    }
+                    // Boolean, not Int 1: plist type matters.
+                    // Parallax is the exception: 0 disables it.
+                    if k == "UIParallaxCapability" {
+                        extra[k] = 0
+                    } else {
+                        extra[k] = true
+                    }
+                } else if let original = saved[k] {
+                    if (original as? String) == "__absent__" {
+                        extra.removeValue(forKey: k)
+                    } else {
+                        extra[k] = original
+                    }
                 } else {
-                    extra[key] = original
+                    extra.removeValue(forKey: k)
                 }
-            } else {
-                extra.removeValue(forKey: key)
             }
+            (saved as NSDictionary).write(
+                to: savedCapabilitiesURL, atomically: true)
             plist["CacheExtra"] = extra
             guard let data = try? PropertyListSerialization.data(
                 fromPropertyList: plist, format: .binary, options: 0),
                   writeInPlace(data),
                   let check = readPlist(),
                   let checkExtra = check["CacheExtra"] as? [String: Any],
-                  enabled
-                    ? (checkExtra[key] as? Bool == true)
-                    : (checkExtra[key] as? Bool != true ||
-                       (saved[key] as? Bool) == true)
+                  allKeys.allSatisfy { k in
+                      enabled
+                        ? (k == "UIParallaxCapability"
+                            ? (checkExtra[k] as? Int == 0)
+                            : (checkExtra[k] as? Bool == true))
+                        : true
+                  }
             else {
                 status = "Écriture \(title) échouée. " +
                     "Restaure le backup avant de redémarrer."
@@ -754,18 +789,27 @@ struct GestaltTweakerView: View {
                                    id: capability.id,
                                    title: capability.title,
                                    key: capability.key,
-                                   enabled: $0)
+                                   enabled: $0,
+                                   extraKeys: capability.extraKeys)
                            }))
                     .disabled(!tweaker.probeOK &&
                               !(tweaker.capabilityEnabled[
                                   capability.id] ?? false))
             }
+            Text(UIDevice.current.userInterfaceIdiom == .pad
+                 ? "AOD iPad LCD : noir gris, rétroéclairage " +
+                   "permanent, pas de burn-in. Idéal branché, " +
+                   "coque ouverte sur le bureau."
+                 : "AOD iPhone OLED 60 Hz : risque de burn-in " +
+                   "et batterie. Test court seulement.")
+                .font(.caption)
+                .foregroundStyle(.orange.opacity(0.9))
             Button("Finaliser : restaurer mon modèle, garder l'AI") {
                 tweaker.finalizeAppleIntelligence()
             }
             .buttonStyle(.bordered)
             .disabled(!tweaker.aiEnabled)
-            Text("Spoof temporaire iPhone16,2 : Face ID peut " +
+            Text("Spoof temporaire \(GestaltTweaker.aiSpoofProductType) : Face ID peut " +
                  "casser pendant le spoof, modèles pas garantis " +
                  "sur A15, région/langue US souvent requis. " +
                  "Redémarrage requis, ne mets pas à jour iOS " +
