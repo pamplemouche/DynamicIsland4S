@@ -1,16 +1,16 @@
 Package: com.pamplemouche.dynamicisland4s
 Architecture: iphoneos-arm
-Version: 1.2.1
+Version: 1.3.1
 Section: Tweaks
 Maintainer: pamplemouche
 Installed-Size: 76
 Depends: mobilesubstrate, firmware (>= 6.0), firmware (<< 8.0)
-Filename: debs/com.pamplemouche.dynamicisland4s_1.2.1_iphoneos-arm.deb
-Size: 13100
-MD5sum: 44c87f8b50f1b9d481c8a28471c168de
-SHA1: c47e21967d08f4de0764168d6f10eec40b4a9ca0
-SHA256: c6df6fa3bb5bcd993cf2771309ecee0ba11807fcbb4ee02912795952806d1aed
-SHA512: f41c81eb827cbe3e336de6ce23e34073a5ef2123fb40e4213a4e55fd3f18199a88a928de5387b1e0515105e2a1294f713355b3eca0e8b0dbf03470b63d29eb58
+Filename: debs/com.pamplemouche.dynamicisland4s_1.3.1_iphoneos-arm.deb
+Size: 13868
+MD5sum: e3d836bd586b3363bf3c6c4d391828e8
+SHA1: 1822ce820867a318e38c58941623443980f95eb7
+SHA256: 30a20aaefbff954399e91007a41a31fac453b7a43a2baf2e8769c3c2d6fba15e
+SHA512: 630391a9110373b169a5be5145a48ee5414395b4d8fbad3c1b99a41421d58b64235b11d400ab3c0c3daccd078e7459d022d6e28d01ac61b2cead8c19857a5ce6
 Description: Dynamic Island pour iPhone 4S sous iOS 6.1.3 et 7.1.2 (armv7, 320x480).
 Name: DynamicIsland4S
 Author: pamplemouche
