@@ -72,9 +72,7 @@ typedef enum {
     BOOL _isCharging;
     BOOL _dragging;
     CGFloat _extraTopInset;
-    CGRect _savedTimeFrame;
-    UILabel *_clockLabel;
-    NSTimer *_clockTimer;
+    BOOL _statusBarHidden;
 }
 
 @property (nonatomic, retain) UIView *pillView;
@@ -83,6 +81,8 @@ typedef enum {
 - (void)handleMediaChange;
 - (void)retractToBubble;
 - (void)setState:(DIState)state mode:(DIMode)mode;
+- (void)updateVisibility;
+- (void)setStatusBarHiddenFlag:(BOOL)hidden;
 @end
 
 @implementation DIWindow
@@ -178,19 +178,42 @@ typedef enum {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (_pillView != nil && !_dragging) {
+    [self updateVisibility];
+    if (_pillView != nil && !_dragging && !_pillView.hidden) {
         _pillView.frame = [self frameForState:_state];
         [self layoutPillContent];
     }
 }
 
 - (void)orientationChanged:(NSNotification *)notification {
-    /* Re-derive the geometry for the new orientation and animate into it. */
-    [UIView animateWithDuration:0.3
-                     animations:^{
-                         _pillView.frame = [self frameForState:_state];
-                         [self layoutPillContent];
-                     }];
+    [self updateVisibility];
+    if (!_pillView.hidden) {
+        [UIView animateWithDuration:0.3
+                         animations:^{
+                             _pillView.frame = [self frameForState:_state];
+                             [self layoutPillContent];
+                         }];
+    }
+}
+
+- (void)setStatusBarHiddenFlag:(BOOL)hidden {
+    _statusBarHidden = hidden;
+    [self updateVisibility];
+}
+
+/* Hide in landscape and when the system status bar is hidden
+ * (fullscreen games such as Minecraft). No polling timer. */
+- (void)updateVisibility {
+    UIApplication *app = [UIApplication sharedApplication];
+    UIInterfaceOrientation o = app.statusBarOrientation;
+    BOOL landscape = UIInterfaceOrientationIsLandscape(o) ||
+        self.bounds.size.width > self.bounds.size.height;
+    BOOL barHidden = _statusBarHidden || app.statusBarHidden ||
+        app.statusBarFrame.size.height <= 0.0f;
+    _pillView.hidden = landscape || barHidden;
+    if (_pillView.hidden) {
+        [self applyIconLayoutForState:DIStateBubble];
+    }
 }
 
 #pragma mark - Drawn icons (no emoji/font dependency on iOS 6)
@@ -293,23 +316,6 @@ typedef enum {
     _pillView.userInteractionEnabled = YES;
     [self addSubview:_pillView];
 
-    /* Own clock top-left, replacing "Aucune SIM" for good.
-     * iOS 6 status bar items draw their text, they are not
-     * UILabels, so the old label swap found nothing. */
-    _clockLabel = [[UILabel alloc]
-        initWithFrame:CGRectMake(6.0f, 1.0f, 80.0f, 18.0f)];
-    _clockLabel.backgroundColor = [UIColor clearColor];
-    _clockLabel.textColor = [UIColor whiteColor];
-    _clockLabel.font = [UIFont boldSystemFontOfSize:14.0f];
-    _clockLabel.shadowColor =
-        [UIColor colorWithWhite:0.0f alpha:0.6f];
-    _clockLabel.shadowOffset = CGSizeMake(0.0f, 1.0f);
-    _clockLabel.userInteractionEnabled = NO;
-    [self addSubview:_clockLabel];
-    _clockTimer = [[NSTimer scheduledTimerWithTimeInterval:1.0
-        target:self selector:@selector(refreshClock)
-        userInfo:nil repeats:YES] retain];
-    [self refreshClock];
 
     _batteryIconView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 0.0f)];
     _batteryIconView.image = [[self class] boltImage];
@@ -414,7 +420,7 @@ typedef enum {
  * swipe-down is easy to catch) may swallow touches; everything else
  * falls through to SpringBoard and the frontmost app. */
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if (_pillView == nil || _pillView.hidden) {
+    if (_pillView == nil || _pillView.hidden || self.hidden) {
         return NO;
     }
     CGRect hitFrame = _pillView.frame;
@@ -586,45 +592,6 @@ typedef enum {
     }
 }
 
-- (void)refreshClock {
-    NSDateFormatter *formatter =
-        [[NSDateFormatter alloc] init];
-    [formatter setDateFormat:@"HH:mm"];
-    _clockLabel.text =
-        [formatter stringFromDate:[NSDate date]];
-    [formatter release];
-    /* Hide the system no-SIM item (far left) and the
-     * centred time item by position, whatever their class. */
-    UIView *statusBarView = nil;
-    @try {
-        statusBarView = [[UIApplication sharedApplication]
-            valueForKey:@"statusBar"];
-    } @catch (NSException *exception) {
-        statusBarView = nil;
-    }
-    if (![statusBarView isKindOfClass:[UIView class]]) return;
-    NSMutableArray *stack =
-        [NSMutableArray arrayWithObject:statusBarView];
-    while ([stack count] > 0) {
-        UIView *view = [stack lastObject];
-        [stack removeLastObject];
-        CGRect f = view.frame;
-        CGFloat centerX = f.origin.x + f.size.width / 2.0f;
-        if (view != statusBarView &&
-            f.size.height > 8.0f && f.size.height <= 24.0f &&
-            f.size.width > 30.0f && f.size.width < 110.0f &&
-            (f.origin.x < 12.0f ||
-             (centerX > 130.0f && centerX < 190.0f))) {
-            view.hidden = YES;
-        }
-        [stack addObjectsFromArray:[view subviews]];
-    }
-}
-
-- (void)applyClockSwap {
-    [self setState:_state mode:_mode];
-}
-
 - (void)setState:(DIState)state mode:(DIMode)mode {
     _state = state;
     _mode = mode;
@@ -643,60 +610,7 @@ typedef enum {
     CGFloat batteryAlpha = showBattery ? 1.0f : 0.0f;
     CGFloat mediaAlpha = showMedia ? 1.0f : 0.0f;
 
-    /* Put the clock where "Aucune SIM" sits (top-left) while the
-     * pill is out, so the centred pill never covers the time.
-     * Status bar items are private views; traverse defensively,
-     * match labels by text, hide the no-SIM label and move the
-     * time label to its frame. Restored when back to bubble. */
-    UIView *statusBarView = nil;
-    @try {
-        statusBarView = [[UIApplication sharedApplication]
-            valueForKey:@"statusBar"];
-    } @catch (NSException *exception) {
-        statusBarView = nil;
-    }
-    if ([statusBarView isKindOfClass:[UIView class]]) {
-        NSMutableArray *labels = [NSMutableArray array];
-        NSMutableArray *stack = [NSMutableArray arrayWithObject:statusBarView];
-        while ([stack count] > 0) {
-            UIView *view = [stack lastObject];
-            [stack removeLastObject];
-            if ([view isKindOfClass:[UILabel class]]) {
-                [labels addObject:view];
-            }
-            [stack addObjectsFromArray:[view subviews]];
-        }
-        UILabel *simLabel = nil;
-        UILabel *timeLabel = nil;
-        for (UILabel *label in labels) {
-            NSString *text = label.text;
-            if (text == nil) continue;
-            if ([text rangeOfString:@"SIM"].location != NSNotFound) {
-                simLabel = label;
-            } else if ([text rangeOfString:@":"].location != NSNotFound &&
-                       [text length] <= 8) {
-                timeLabel = label;
-            }
-        }
-        BOOL pillOut = YES; /* clock always replaces no-SIM */
-        if (simLabel != nil) {
-            simLabel.hidden = pillOut;
-        }
-        if (timeLabel != nil && simLabel != nil) {
-            if (pillOut) {
-                if (_savedTimeFrame.size.width == 0.0f) {
-                    _savedTimeFrame = timeLabel.frame;
-                }
-                CGRect f = simLabel.frame;
-                f.size.width = _savedTimeFrame.size.width;
-                timeLabel.frame = f;
-                timeLabel.textAlignment = NSTextAlignmentLeft;
-            } else if (_savedTimeFrame.size.width > 0.0f) {
-                timeLabel.frame = _savedTimeFrame;
-                timeLabel.textAlignment = NSTextAlignmentCenter;
-            }
-        }
-    }
+    [self updateVisibility];
 
     /* Apple-like spring: fast ease-out with a slight overshoot,
      * then settle. iOS 6 has no spring API, so overshoot the frame
@@ -909,11 +823,102 @@ static DIWindow *diWindow = nil;
     }
     diWindow.windowLevel = UIWindowLevelStatusBar + 1;
     diWindow.hidden = NO;
-    /* Apply the clock/no-SIM swap once the status bar exists. */
-    [diWindow performSelector:@selector(applyClockSwap)
-                   withObject:nil afterDelay:1.0];
+    [diWindow updateVisibility];
 }
 
+%end
+
+
+/* Native status bar layout (iOS 7.1.2 classes verified against
+ * libstatusbar / runtime headers): UIStatusBarForegroundView holds
+ * UIStatusBarItemView subclasses. Move native time far left, delete
+ * service ("Aucune SIM") width, pack signal/data/tethering icons
+ * right after time, keep battery at right. Pill rest x=112..208. */
+static BOOL diIsClass(UIView *v, NSString *name) {
+    Class c = NSClassFromString(name);
+    return c != Nil && [v isKindOfClass:c];
+}
+static BOOL diLayingOutStatusBar = NO;
+static void diLayoutStatusBar(UIView *foreground) {
+    if (diLayingOutStatusBar) return;
+    diLayingOutStatusBar = YES;
+    @try {
+        if (foreground == nil ||
+            foreground.bounds.size.width > 340.0f) {
+            diLayingOutStatusBar = NO;
+            return;
+        }
+        UIView *timeView = nil;
+        NSMutableArray *icons = [NSMutableArray array];
+        for (UIView *v in [foreground subviews]) {
+            if (diIsClass(v, @"UIStatusBarServiceItemView")) {
+                v.hidden = YES;
+                CGRect f = v.frame; f.size.width = 0.0f; v.frame = f;
+            } else if (diIsClass(v, @"UIStatusBarTimeItemView")) {
+                timeView = v;
+            } else if (diIsClass(v, @"UIStatusBarSignalStrengthItemView") ||
+                       diIsClass(v, @"UIStatusBarDataNetworkItemView") ||
+                       diIsClass(v, @"UIStatusBarTetheringItemView") ||
+                       diIsClass(v, @"UIStatusBarBluetoothItemView") ||
+                       diIsClass(v, @"UIStatusBarLocationItemView") ||
+                       diIsClass(v, @"UIStatusBarAirPlayItemView") ||
+                       diIsClass(v, @"UIStatusBarRotationLockItemView")) {
+                if (!v.hidden && v.frame.size.width > 0.0f)
+                    [icons addObject:v];
+            }
+            /* Battery / battery-percent: untouched, far right. */
+        }
+        if (timeView == nil) {
+            diLayingOutStatusBar = NO;
+            return;
+        }
+        CGFloat x = 6.0f;
+        CGRect tf = timeView.frame;
+        if (tf.size.width <= 0.0f || tf.size.width > 54.0f)
+            tf.size.width = 44.0f;
+        tf.origin.x = x; tf.origin.y = 0.0f;
+        if (tf.size.height <= 0.0f) tf.size.height = 20.0f;
+        timeView.hidden = NO;
+        timeView.frame = tf;
+        x += tf.size.width + 4.0f;
+        /* Original left-to-right order, compact 3pt spacing. */
+        NSArray *sorted = [icons sortedArrayUsingComparator:
+            ^NSComparisonResult(UIView *a, UIView *b) {
+                if (a.frame.origin.x < b.frame.origin.x)
+                    return NSOrderedAscending;
+                if (a.frame.origin.x > b.frame.origin.x)
+                    return NSOrderedDescending;
+                return NSOrderedSame;
+            }];
+        for (UIView *v in sorted) {
+            CGRect f = v.frame;
+            if (x + f.size.width > 108.0f) {
+                v.hidden = YES; /* never touch pill at x=112 */
+                continue;
+            }
+            f.origin.x = x; f.origin.y = 0.0f;
+            if (f.size.height <= 0.0f) f.size.height = 20.0f;
+            v.frame = f;
+            x += f.size.width + 3.0f;
+        }
+    } @catch (NSException *e) {}
+    diLayingOutStatusBar = NO;
+}
+
+@interface UIStatusBarForegroundView : UIView
+@end
+%hook UIStatusBarForegroundView
+- (void)layoutSubviews {
+    %orig;
+    diLayoutStatusBar(self);
+    if (diWindow != nil)
+        [diWindow setStatusBarHiddenFlag:self.hidden];
+}
+- (void)setHidden:(BOOL)hidden {
+    %orig;
+    if (diWindow != nil)
+        [diWindow setStatusBarHiddenFlag:hidden];
+}
 %end
 
 /* Push the home-screen icon grid down while the island is out, so the
