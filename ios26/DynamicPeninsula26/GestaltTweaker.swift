@@ -132,6 +132,15 @@ final class GestaltTweaker: ObservableObject {
     // sets RegionCode to LL (US) to attempt activation.
     static let regionCodeKey = "h63QSdBCiT/z0WU6rdQv6Q"
     static let productTypeKey = "h9jDsbgj7xIVeIQ8S3/X3Q"
+    // Hardware identity (GestaltX GestaltKeys, GPL-3.0,
+    // verified in source e4dd894): all String values.
+    // productType above, hardwareModel = board,
+    // cpu = chip id, modelNumber = regulatory model.
+    static let hardwareModelKey = "oYicEKzVTz4/CxxE05pEgQ"
+    static let cpuKey = "5pYKlGnYYBzGvAlIU8RjEQ"
+    static let modelNumberKey = "97JDvERpVwO+GHtthIh7hA"
+    static let hardwareIdentityKeys = [
+        productTypeKey, hardwareModelKey, cpuKey, modelNumberKey]
     // Device-specific AI spoof: iPhone -> 15 Pro,
     // iPad -> iPad Pro M4 (sneakyf1shy tutorial).
     static var aiSpoofProductType: String {
@@ -672,6 +681,161 @@ final class GestaltTweaker: ObservableObject {
         _ = done
     }
 
+
+    private func sysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0,
+              size > 1 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0
+        else { return nil }
+        let value = String(cString: buffer)
+        return value.isEmpty ? nil : value
+    }
+
+    /// GestaltX Restore Hardware Identity: restore only
+    /// product/board/CPU/regulatory model from the original
+    /// same-device backup, preserving AI, SiriMode,
+    /// RegionCode, island subtype and toggles. Values are
+    /// never guessed; any mismatch rejects with no write.
+    func restoreHardwareIdentity() {
+        let done: Bool? = withAccess {
+            guard let raw = try? Data(contentsOf: backupURL),
+                  let backup = try? PropertyListSerialization
+                      .propertyList(from: raw, format: nil)
+                      as? [String: Any],
+                  let backupExtra = backup["CacheExtra"]
+                      as? [String: Any],
+                  var plist = readPlist(),
+                  var extra = plist["CacheExtra"] as? [String: Any]
+            else {
+                status = "Backup d'origine illisible, annulé."
+                return false
+            }
+            // Same-device / same-cache verification.
+            guard let backupUUID = backup["CacheUUID"] as? String,
+                  let liveUUID = plist["CacheUUID"] as? String,
+                  backupUUID.caseInsensitiveCompare(liveUUID)
+                      == .orderedSame,
+                  let backupCache = backup["CacheData"] as? Data,
+                  backupCache == plist["CacheData"] as? Data
+            else {
+                status = "Backup refusé : CacheUUID/CacheData " +
+                    "différents de cet appareil. Aucune écriture."
+                return false
+            }
+            switch (backup["CacheVersion"], plist["CacheVersion"]) {
+            case (nil, nil): break
+            case (let b?, let l?)
+                where String(describing: b) == String(describing: l):
+                break
+            default:
+                status = "Backup refusé : version de cache " +
+                    "différente. Aucune écriture."
+                return false
+            }
+            // Same-device identifiers must match exactly,
+            // field by field (GestaltX preservesDeviceIdentity).
+            let deviceIdentityKeys = [
+                "UniqueDeviceID", "re6Zb+zwFKJNlkQTUeT+/w",
+                "SerialNumber", "VasUgeSzVyHdB27g2XpN0g",
+                "UniqueChipID", "TF31PAB6aO8KAbPyNKSxKA",
+            ]
+            for key in deviceIdentityKeys {
+                switch (backupExtra[key], extra[key]) {
+                case (nil, nil):
+                    continue
+                case (let before?, let after?)
+                    where (before as? NSObject) ==
+                        (after as? NSObject):
+                    continue
+                default:
+                    status = "Backup refusé : identifiants " +
+                        "d'appareil différents. Aucune écriture."
+                    return false
+                }
+            }
+            // Kernel-reported physical identity, spoof-proof.
+            guard let physicalProduct = sysctlString("hw.machine"),
+                  let physicalBoard = sysctlString("hw.model"),
+                  backupExtra[Self.productTypeKey] as? String
+                      == physicalProduct,
+                  (backupExtra[Self.hardwareModelKey] as? String)?
+                      .lowercased() == physicalBoard.lowercased()
+            else {
+                status = "Backup refusé : produit/board du backup " +
+                    "ne correspondent pas au matériel réel. " +
+                    "Aucune écriture."
+                return false
+            }
+            // CPU cross-check (GestaltX table, iPhone 11-15).
+            let expectedCPU: String?
+            switch physicalProduct {
+            case "iPhone12,1", "iPhone12,3", "iPhone12,5",
+                 "iPhone12,8": expectedCPU = "t8030"
+            case "iPhone13,1", "iPhone13,2", "iPhone13,3",
+                 "iPhone13,4": expectedCPU = "t8101"
+            case "iPhone14,2", "iPhone14,3", "iPhone14,4",
+                 "iPhone14,5", "iPhone14,6", "iPhone14,7",
+                 "iPhone14,8": expectedCPU = "t8110"
+            case "iPhone15,2", "iPhone15,3", "iPhone15,4",
+                 "iPhone15,5": expectedCPU = "t8120"
+            default: expectedCPU = nil
+            }
+            guard let expectedCPU,
+                  backupExtra[Self.cpuKey] as? String == expectedCPU,
+                  Self.hardwareIdentityKeys.allSatisfy({
+                      (backupExtra[$0] as? String)?.isEmpty == false
+                  })
+            else {
+                status = "Backup refusé : CPU/modèle réglementaire " +
+                    "non vérifiables. Aucune écriture."
+                return false
+            }
+            // GestaltX creates a backup before writing: keep
+            // the exact pre-restore live plist (AI, island and
+            // toggles included) so a failed verification can
+            // roll back to this state, not to the original.
+            let preRestoreURL = backupURL
+                .deletingLastPathComponent()
+                .appendingPathComponent(
+                    "MobileGestalt-before-identity-restore.plist")
+            guard let liveRaw = try? Data(
+                      contentsOf: URL(
+                          fileURLWithPath: Self.gestaltPath)),
+                  (try? liveRaw.write(to: preRestoreURL)) != nil
+            else {
+                status = "Backup pré-restauration impossible, " +
+                    "aucune écriture."
+                return false
+            }
+            for key in Self.hardwareIdentityKeys {
+                extra[key] = backupExtra[key]
+            }
+            plist["CacheExtra"] = extra
+            guard let data = try? PropertyListSerialization.data(
+                fromPropertyList: plist, format: .binary, options: 0),
+                  writeInPlace(data),
+                  let check = readPlist(),
+                  let checkExtra = check["CacheExtra"] as? [String: Any],
+                  Self.hardwareIdentityKeys.allSatisfy({
+                      checkExtra[$0] as? String ==
+                          backupExtra[$0] as? String
+                  })
+            else {
+                status = "Restauration identité échouée. " +
+                    "Restaure le backup avant de redémarrer."
+                return false
+            }
+            status = "Identité matérielle d'origine restaurée " +
+                "(\(physicalProduct)), AI/Siri/région/île gardées. " +
+                "Redémarre complètement, puis teste Face ID, " +
+                "dictée et Siri voix."
+            return true
+        }
+        _ = done
+    }
+
     /// Import an exported backup after validating it really is
     /// a MobileGestalt plist carrying an artwork subtype.
     func importBackup(from url: URL) {
@@ -722,6 +886,7 @@ final class GestaltTweaker: ObservableObject {
 struct GestaltTweakerView: View {
     @StateObject private var tweaker = GestaltTweaker()
     @State private var confirmApply = false
+    @State private var confirmHardwareRestore = false
     @State private var importingBackup = false
     @State private var pendingSubtype = 2736
 
@@ -816,6 +981,16 @@ struct GestaltTweakerView: View {
                  "(27.3 patche worse_query).")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
+            Button("Restaurer l'identité matérielle (Face ID / dictée)") {
+                confirmHardwareRestore = true
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!tweaker.hasBackup)
+            Text("Produit + board + CPU + modèle réglementaire " +
+                 "depuis ton backup d'origine vérifié, AI/Siri/" +
+                 "région/île gardées. Redémarrage complet requis.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.5))
             Button("Restaurer le backup") { tweaker.restoreBackup() }
                 .buttonStyle(.bordered)
                 .disabled(!tweaker.hasBackup)
@@ -841,6 +1016,18 @@ struct GestaltTweakerView: View {
                  "Ne mets pas à jour iOS : l'escape est patché en 27.3.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
+        }
+        .alert("Restaurer l'identité matérielle ?",
+               isPresented: $confirmHardwareRestore) {
+            Button("Annuler", role: .cancel) {}
+            Button("Restaurer", role: .destructive) {
+                tweaker.restoreHardwareIdentity()
+            }
+        } message: {
+            Text("Seuls produit, board, CPU et modèle " +
+                 "réglementaire du backup d'origine vérifié " +
+                 "sont restaurés. AI, Siri, région et île " +
+                 "sont gardées. Redémarrage complet ensuite.")
         }
         .alert("Écrire le subtype \(pendingSubtype) ?",
                isPresented: $confirmApply) {
